@@ -127,8 +127,8 @@ namespace WFC.Core.Tests
             {
                 ulong mask = ((ulong)rng.Next() << 32 | (uint)rng.Next()) & t.InitialDomainMask;
                 var list = Enumerable.Range(0, t.TileCount).Where(k => (mask & (1UL << k)) != 0).ToList();
-                double u = rng.NextDouble();
-                Assert.AreEqual(t.ChooseWeighted(mask, u), t.ChooseWeighted(list, u));
+                uint r = (uint)rng.Next() ^ ((uint)rng.Next() << 16);
+                Assert.AreEqual(t.ChooseWeighted(mask, r), t.ChooseWeighted(list, r));
             }
         }
     }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using UnityEngine;
 using WFC.Core;
-using Random = System.Random;
 
 namespace WFC.Solvers.Gpu
 {
@@ -20,7 +19,8 @@ namespace WFC.Solvers.Gpu
         protected WfcProblem P;
         protected TileTables T;
         protected RunStats Stats;
-        protected Random Rng;
+        /// <summary>Run seed; kernels derive every random number from it with WfcRandom.hlsl (step 4).</summary>
+        protected uint Seed;
         protected SolveBudget Budget;
         private Stopwatch clock;
         private readonly List<ComputeBuffer> buffers = new List<ComputeBuffer>();
@@ -53,7 +53,7 @@ namespace WFC.Solvers.Gpu
             P = problem;
             T = problem.Tables;
             Budget = budget ?? SolveBudget.Default;
-            Rng = new Random(unchecked((int)seed));
+            Seed = seed;
             clock = Stopwatch.StartNew();
             try
             {

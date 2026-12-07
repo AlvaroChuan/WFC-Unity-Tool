@@ -1,5 +1,7 @@
 #pragma kernel CSMain
 
+#include "WfcRandom.hlsl"
+
 #define X_EXTENSION 4
 #define Y_EXTENSION 1
 #define Z_EXTENSION 4
@@ -25,8 +27,10 @@ struct Tile3DStructBitmask
 };
 
 uint gridDimensionsX, gridDimensionsY, gridDimensionsZ;
-uint seed;
+uint seed;          // run seed (shared RNG, WfcRandom.hlsl)
+uint dispatchIndex; // dispatches so far in the run
 uint3 offset;
+static uint tieKey; // tie-break key of the current patch iteration
 int totalTiles;
 
 uint minEntropy;
@@ -135,7 +139,7 @@ bool CollapseCell(int cellToCollapseIndex)
 {
     if(output[cellToCollapseIndex].entropy == 0) return false;
     
-    seed = (seed * 9301 + cellToCollapseIndex * 893234) % 233280;
+    uint r = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TILECHOICE), dispatchIndex), (uint)cellToCollapseIndex);
     output[cellToCollapseIndex].collapsed = 1;
 
     uint2 mask = output[cellToCollapseIndex].possibleMask;
@@ -147,7 +151,7 @@ bool CollapseCell(int cellToCollapseIndex)
     }
     
     if (totalWeight == 0) totalWeight = 1;
-    uint targetWeight = seed % totalWeight;
+    uint targetWeight = WfcRange(r, totalWeight);
     uint currentWeight = 0;
     int selectedTile = -1;
 
@@ -264,7 +268,8 @@ void UpdateGeneration(uint3 initialIndex)
         // 2. Select Min Entropy Cell
         minEntropy = totalTiles + 1;
         minEntropyIndex = -1;
-        uint minNoise = 64;
+        uint minNoise = 0xFFFFFFFFu;
+        tieKey = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), dispatchIndex), iterations);
 
         for(int i = 0; i < X_EXTENSION * Y_EXTENSION * Z_EXTENSION; i++) 
         {
@@ -276,7 +281,7 @@ void UpdateGeneration(uint3 initialIndex)
                 if (output[index].collapsed == 0) 
                 {
                     uint e = output[index].entropy;
-                    uint noise = ((index * 1973 + seed * 9277) % 64);
+                    uint noise = WfcMix(tieKey, index);
                     
                     if (e < minEntropy) 
                     {
@@ -329,7 +334,6 @@ void CSMain (uint3 id : SV_DispatchThreadID)
     initialIndex.x = id.x * X_EXTENSION + id.x + offset.x;
     initialIndex.y = id.y * Y_EXTENSION + id.y + offset.y;
     initialIndex.z = id.z * Z_EXTENSION + id.z + offset.z;
-    seed += initialIndex.x * 34 + initialIndex.y * 76 + initialIndex.z;
     
     GetCellsToCheck(initialIndex);
     RestartCells();

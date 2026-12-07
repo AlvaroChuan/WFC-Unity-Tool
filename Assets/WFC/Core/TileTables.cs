@@ -59,12 +59,13 @@ namespace WFC.Core
         }
 
         /// <summary>
-        /// Tile-choice rule shared by every variant (ADR-006). <paramref name="u"/> is a uniform random number in [0, 1).
+        /// Tile-choice rule shared by every variant (ADR-006). <paramref name="r"/> is a uniform 32-bit random value
+        /// (<see cref="WfcRandom"/>); targets are drawn with <see cref="WfcRandom.Range(uint, uint)"/>, which the HLSL mirrors exactly.
         /// If any tile in the domain has weight > 0, pick among those proportionally to weight; otherwise pick
         /// uniformly among the domain's (weight-0) tiles. Returns -1 for an empty domain (contradiction).
         /// GPU kernels must implement exactly the same rule.
         /// </summary>
-        public int ChooseWeighted(ulong domain, double u)
+        public int ChooseWeighted(ulong domain, uint r)
         {
             RequireMask();
             long total = 0;
@@ -78,8 +79,7 @@ namespace WFC.Core
 
             if (total > 0)
             {
-                long target = (long)(u * total);
-                if (target >= total) target = total - 1;
+                long target = WfcRandom.Range(r, (uint)total);
                 for (ulong m = domain; m != 0; m &= m - 1)
                 {
                     int t = TrailingZeroCount(m);
@@ -88,18 +88,17 @@ namespace WFC.Core
                 }
             }
 
-            int k = (int)(u * count);
-            if (k >= count) k = count - 1;
+            int k = WfcRandom.Range(r, count);
             for (ulong m = domain; m != 0; m &= m - 1, k--)
                 if (k == 0) return TrailingZeroCount(m);
             return -1; // unreachable
         }
 
         /// <summary>
-        /// Same rule as <see cref="ChooseWeighted(ulong, double)"/> for list domains (no 64-tile limit).
-        /// <paramref name="domain"/> must be in ascending tile order; then both overloads return the same tile for the same u.
+        /// Same rule as <see cref="ChooseWeighted(ulong, uint)"/> for list domains (no 64-tile limit).
+        /// <paramref name="domain"/> must be in ascending tile order; then both overloads return the same tile for the same r.
         /// </summary>
-        public int ChooseWeighted(IReadOnlyList<int> domain, double u)
+        public int ChooseWeighted(IReadOnlyList<int> domain, uint r)
         {
             int count = domain.Count;
             if (count == 0) return -1;
@@ -108,8 +107,7 @@ namespace WFC.Core
 
             if (total > 0)
             {
-                long target = (long)(u * total);
-                if (target >= total) target = total - 1;
+                long target = WfcRandom.Range(r, (uint)total);
                 for (int i = 0; i < count; i++)
                 {
                     target -= Weights[domain[i]];
@@ -117,8 +115,7 @@ namespace WFC.Core
                 }
             }
 
-            int k = (int)(u * count);
-            if (k >= count) k = count - 1;
+            int k = WfcRandom.Range(r, count);
             return domain[k];
         }
 

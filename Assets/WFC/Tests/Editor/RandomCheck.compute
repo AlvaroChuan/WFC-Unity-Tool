@@ -1,0 +1,21 @@
+// Test-only kernel for RandomTests: evaluates WfcRandom.hlsl on host-chosen inputs so C# and HLSL can be compared bit for bit.
+#pragma kernel CSMain
+
+#include "../../GPU/Shaders/WfcRandom.hlsl"
+
+uint count;
+StructuredBuffer<uint> Values;
+StructuredBuffer<uint> Ranges;
+RWStructuredBuffer<uint> Results; // 4 per input: Hash(v), Key(v, i), Mix(v, i), Range(v, n)
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= count) return;
+    uint v = Values[i];
+    Results[4 * i + 0] = WfcHash(v);
+    Results[4 * i + 1] = WfcKey(v, i);
+    Results[4 * i + 2] = WfcMix(v, i);
+    Results[4 * i + 3] = WfcRange(v, Ranges[i]);
+}

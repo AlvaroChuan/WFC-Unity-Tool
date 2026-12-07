@@ -47,7 +47,7 @@ namespace WFC.Solvers.Cpu
                 if (cell < 0) return AttemptOutcome.Success;
                 if (min == 0) return AttemptOutcome.Contradiction;
 
-                Fix(cell, T.ChooseWeighted(dom[cell], NextUniform()));
+                Fix(cell, T.ChooseWeighted(dom[cell], TileDraw(cell)));
                 Stats.Collapses++;
             }
         }
@@ -124,7 +124,7 @@ namespace WFC.Solvers.Cpu
                 if (cell < 0) return AttemptOutcome.Success;
                 if (min == 0) return AttemptOutcome.Contradiction;
 
-                Fix(cell, T.ChooseWeighted(mask[cell], NextUniform()));
+                Fix(cell, T.ChooseWeighted(mask[cell], TileDraw(cell)));
                 Stats.Collapses++;
             }
         }

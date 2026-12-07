@@ -17,7 +17,8 @@ namespace WFC.Solvers.Gpu
     /// good host copy (RunStats.LocalRetries, ADR-003).
     ///
     /// Changed from legacy: the AsyncGPUReadback continuation that waited a frame between layers is replaced by a
-    /// synchronous loop (timing rule of design 001); offset is set with SetInts.
+    /// synchronous loop (timing rule of design 001); offset is set with SetInts. Randomness (step 4): the kernel keys its
+    /// draws by (seed, dispatchIndex, patch iteration, cell); dispatchIndex counts every dispatch of the run.
     /// Kept from legacy (step 5): layers run up to y = SizeY - 1, so the ceiling layer is regenerated.
     /// Collapses / PropagationSteps are not counted (GPU-side work).
     /// </summary>
@@ -52,6 +53,7 @@ namespace WFC.Solvers.Gpu
             Shader.SetInt("gridDimensionsX", P.SizeX);
             Shader.SetInt("gridDimensionsY", P.SizeY);
             Shader.SetInt("gridDimensionsZ", P.SizeZ);
+            Shader.SetInt("seed", unchecked((int)Seed));
             SetExtraParams();
         }
 
@@ -62,6 +64,7 @@ namespace WFC.Solvers.Gpu
             int groupsX = Mathf.CeilToInt(P.SizeX / 10f);
             int groupsZ = Mathf.CeilToInt(P.SizeZ / 10f);
             int layer = 1;
+            int dispatchIndex = 0;
 
             while (true)
             {
@@ -71,7 +74,7 @@ namespace WFC.Solvers.Gpu
                 stateBuffer.SetData(new int[] { 0 });
                 for (int o = 0; o < 4; o++)
                 {
-                    Shader.SetInt("seed", Rng.Next(0, int.MaxValue));
+                    Shader.SetInt("dispatchIndex", dispatchIndex++);
                     Shader.SetInts("offset", (o & 1) * 2, layer, (o >> 1) * 2);
                     Dispatch(kernel, groupsX, 1, groupsZ);
                 }

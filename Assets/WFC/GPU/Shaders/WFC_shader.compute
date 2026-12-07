@@ -1,6 +1,8 @@
 // Each #kernel tells which function to compile; you can have many kernels
 #pragma kernel CSMain
 
+#include "WfcRandom.hlsl"
+
 /*
 |-------------------------------------------------------------------------------|
 | Arrays in HLSL must have an explicit lenght given at their declaration        |
@@ -43,8 +45,10 @@ struct Tile3DStruct
 
 // Values from de C# code
 uint gridDimensionsX, gridDimensionsY, gridDimensionsZ;
-uint seed;
+uint seed;          // run seed (shared RNG, WfcRandom.hlsl)
+uint dispatchIndex; // dispatches so far in the run
 uint3 offset;
+static uint tieKey; // tie-break key of the current patch iteration
 
 // Save the cell with less entropy
 int minEntropy;
@@ -242,12 +246,12 @@ void CheckNeighbours(uint x, uint y, uint z)
     if(validOptionsIndex < minEntropy)
     {
         minEntropy = validOptionsIndex;
-        minNoise = ((index * 1973 + seed * 9277) % 64);
+        minNoise = WfcMix(tieKey, index);
         minEntropyIndex = index;
     }
     else if(validOptionsIndex == minEntropy)
     {
-        uint noise = ((index * 1973 + seed * 9277) % 64);
+        uint noise = WfcMix(tieKey, index);
         if (noise < minNoise)
         {
             minNoise = noise;
@@ -260,7 +264,7 @@ bool CollapseCell(int cellToCollapseIndex)
 {
 
     if(output[cellToCollapseIndex].tileOptions[0] == -1) return false;
-    seed = (seed * 9301 + cellToCollapseIndex * 893234) % 233280;
+    uint r = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TILECHOICE), dispatchIndex), (uint)cellToCollapseIndex);
     // Collapse the cell
     output[cellToCollapseIndex].colapsed = 1;
 
@@ -274,7 +278,7 @@ bool CollapseCell(int cellToCollapseIndex)
     }
     
     if (totalWeight == 0) totalWeight = 1;
-    uint targetWeight = seed % totalWeight;
+    uint targetWeight = WfcRange(r, totalWeight);
     uint currentWeight = 0;
     
     int temp = output[cellToCollapseIndex].tileOptions[0];
@@ -336,7 +340,8 @@ void UpdateGeneration(uint3 initialIndex)
     {
         minEntropy = MAX_NEIGHBOURS + 1;
         minEntropyIndex = -1;
-        minNoise = 64;
+        minNoise = 0xFFFFFFFFu;
+        tieKey = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), dispatchIndex), iterations);
         for(int i = 0; i < X_EXTENSION * Y_EXTENSION * Z_EXTENSION; i++)
         {
             CheckNeighbours(cellsToCheck[i].x, cellsToCheck[i].y, cellsToCheck[i].z);
@@ -362,7 +367,6 @@ void CSMain (uint3 id : SV_DispatchThreadID)
     initialIndex.x = id.x * X_EXTENSION + id.x + offset.x;
     initialIndex.y = id.y * Y_EXTENSION + id.y + offset.y;
     initialIndex.z = id.z * Z_EXTENSION + id.z + offset.z;
-    seed += initialIndex.x * 34 + initialIndex.y * 76 + initialIndex.z;
     GetCellsToCheck(initialIndex);
     RestartCells();
     UpdateGeneration(initialIndex);

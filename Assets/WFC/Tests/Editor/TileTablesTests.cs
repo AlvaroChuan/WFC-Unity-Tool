@@ -122,6 +122,9 @@ namespace WFC.Core.Tests
 
         static int IndexOf(TileTables t, string name) => Array.FindIndex(t.Tiles, v => v.Name == name);
 
+        /// <summary>u in [0, 1) as the 32-bit random value ChooseWeighted takes.</summary>
+        static uint U(double u) => (uint)(u * 4294967296.0);
+
         [Test]
         public void ZeroWeightTileIsNeverChosenWhilePositiveWeightOptionsRemain()
         {
@@ -135,7 +138,7 @@ namespace WFC.Core.Tests
             var counts = new Dictionary<int, int>();
             for (int i = 0; i < steps; i++)
             {
-                int t = tables.ChooseWeighted(domain, (i + 0.5) / steps);
+                int t = tables.ChooseWeighted(domain, U((i + 0.5) / steps));
                 counts[t] = counts.TryGetValue(t, out int c) ? c + 1 : 1;
             }
             Assert.IsFalse(counts.ContainsKey(empty), "weight-0 tile chosen");
@@ -151,16 +154,16 @@ namespace WFC.Core.Tests
             Assume.That(tables.Weights[empty] == 0 && tables.Weights[solid] == 0);
             ulong domain = (1UL << empty) | (1UL << solid);
             int a = 0, steps = 1000;
-            for (int i = 0; i < steps; i++) if (tables.ChooseWeighted(domain, (i + 0.5) / steps) == empty) a++;
+            for (int i = 0; i < steps; i++) if (tables.ChooseWeighted(domain, U((i + 0.5) / steps)) == empty) a++;
             Assert.AreEqual(steps / 2, a);
-            Assert.AreEqual(empty, tables.ChooseWeighted(1UL << empty, 0.99));
+            Assert.AreEqual(empty, tables.ChooseWeighted(1UL << empty, U(0.99)));
         }
 
         [Test]
         public void EmptyDomainIsAContradiction()
         {
             TileTables tables = TileTables.Build(Load("Mercum"));
-            Assert.AreEqual(-1, tables.ChooseWeighted(0UL, 0.3));
+            Assert.AreEqual(-1, tables.ChooseWeighted(0UL, U(0.3)));
         }
 
         [TestCaseSource(nameof(TilesetNames))]

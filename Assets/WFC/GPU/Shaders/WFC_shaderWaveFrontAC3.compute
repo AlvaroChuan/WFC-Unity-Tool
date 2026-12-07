@@ -8,6 +8,8 @@
 #pragma kernel Kernel_PrepareB
 #pragma kernel Kernel_PropagateB
 
+#include "WfcRandom.hlsl"
+
 struct Cell3DStructBitmask
 {
     uint collapsed;
@@ -31,7 +33,8 @@ struct Tile3DStructBitmask
 uint gridDimensionsX, gridDimensionsY, gridDimensionsZ;
 uint totalCells;
 int totalTiles;
-uint seed;
+uint seed; // run seed (shared RNG, WfcRandom.hlsl)
+uint selectionStep; // selection number in the run, set by the host before each argmin
 
 StructuredBuffer<Tile3DStructBitmask> tileObjects;
 RWStructuredBuffer<Cell3DStructBitmask> output;
@@ -228,9 +231,9 @@ void Kernel_MinEntropy(uint3 id : SV_DispatchThreadID) {
     
     uint e = output[id.x].entropy;
     if(e > 0) {
-        // Tie-breaker: generate a fast pseudo-random 6-bit number (0-63)
-        // using the global seed and cell index
-        uint noise = ((id.x * 1973 + seed * 9277) % 64);
+        // Tie-breaker: top 6 bits of the shared RNG keyed by (seed, step, cell).
+        // 6 bits + lowest index on equal noise is not uniform (known bug, step 5).
+        uint noise = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), selectionStep), id.x) >> 26;
         
         // Pack: [Entropy: 8 bits] | [Noise: 6 bits] | [Index: 18 bits]
         // This allows up to 262,144 cells (e.g. 64x64x64 grid).
@@ -259,7 +262,7 @@ void Kernel_Collapse(uint3 id : SV_DispatchThreadID) {
     }
 
     output[cellIndex].collapsed = 1;
-    uint localSeed = (seed * 9301 + cellIndex * 893234) % 233280;
+    uint r = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TILECHOICE), selectionStep), cellIndex);
 
     uint2 mask = output[cellIndex].possibleMask;
     
@@ -272,7 +275,7 @@ void Kernel_Collapse(uint3 id : SV_DispatchThreadID) {
     
     // 2. Pick a random weight target
     if (totalWeight == 0) totalWeight = 1; // Safety fallback
-    uint targetWeight = localSeed % totalWeight;
+    uint targetWeight = WfcRange(r, totalWeight);
     uint currentWeight = 0;
     int selectedTile = -1;
 

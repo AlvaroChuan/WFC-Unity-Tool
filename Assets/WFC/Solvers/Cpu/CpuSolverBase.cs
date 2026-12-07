@@ -10,7 +10,8 @@ namespace WFC.Solvers.Cpu
     /// timing, cell selection (min remaining options, uniform tie-break, ADR-004) and tile choice (ADR-006).
     /// Subclasses implement the representation and propagation that make each variant distinct.
     ///
-    /// Randomness: a System.Random seeded per run. Temporary until the shared counter-based RNG (step 4).
+    /// Randomness: shared counter-based RNG (<see cref="WfcRandom"/>, step 4). Selection number k of the run (counted
+    /// across attempts) draws its tie-break from key (seed, TieBreak, k) and its tile from (seed, TileChoice, k, cell).
     /// </summary>
     public abstract class CpuSolverBase : IWfcSolver
     {
@@ -21,7 +22,9 @@ namespace WFC.Solvers.Cpu
         protected int N;          // cells
         protected int TileCount;
         protected RunStats Stats;
-        protected Random Rng;
+        private uint seed;
+        private uint selection;   // selections made in this run, across attempts
+        private uint tileKey;     // key of the current selection's tile draw
 
         protected bool[] Collapsed;
         protected int[] Entropy;  // remaining option count per cell, maintained by the subclass
@@ -59,7 +62,8 @@ namespace WFC.Solvers.Cpu
             N = problem.CellCount;
             TileCount = T.TileCount;
             budget = solveBudget ?? SolveBudget.Default;
-            Rng = new Random(unchecked((int)seed));
+            this.seed = seed;
+            selection = 0;
             clock = Stopwatch.StartNew();
 
             Collapsed = new bool[N];
@@ -128,10 +132,13 @@ namespace WFC.Solvers.Cpu
                 if (e == minEntropy) tieBuffer[ties++] = c;
             }
             if (ties == 0) return -1;
-            return tieBuffer[Rng.Next(ties)];
+            uint k = selection++;
+            tileKey = WfcRandom.Mix(WfcRandom.Key(seed, WfcRandom.TileChoice), k);
+            return tieBuffer[WfcRandom.Range(WfcRandom.Mix(WfcRandom.Key(seed, WfcRandom.TieBreak), k), ties)];
         }
 
-        protected double NextUniform() => Rng.NextDouble();
+        /// <summary>Random value for the tile choice of <paramref name="cell"/>, the cell just returned by SelectCell.</summary>
+        protected uint TileDraw(int cell) => WfcRandom.Mix(tileKey, (uint)cell);
 
         /// <summary>CPU solvers hold only managed arrays.</summary>
         public virtual void Dispose() { }

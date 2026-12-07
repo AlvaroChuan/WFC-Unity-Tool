@@ -121,7 +121,7 @@ namespace WFC.Solvers.Cpu
         {
             domainBuffer.Clear();
             for (int t = 0; t < TileCount; t++) if (IsPossible(c, t)) domainBuffer.Add(t);
-            return T.ChooseWeighted(domainBuffer, NextUniform());
+            return T.ChooseWeighted(domainBuffer, TileDraw(c));
         }
 
         protected override void Unsupport(int nb, Direction d, Direction opp, int t)
@@ -159,7 +159,7 @@ namespace WFC.Solvers.Cpu
 
         protected override bool IsPossible(int c, int t) => (mask[c] & (1UL << t)) != 0;
         protected override void Remove(int c, int t) => mask[c] &= ~(1UL << t);
-        protected override int Choose(int c) => T.ChooseWeighted(mask[c], NextUniform());
+        protected override int Choose(int c) => T.ChooseWeighted(mask[c], TileDraw(c));
 
         protected override void Unsupport(int nb, Direction d, Direction opp, int t)
         {

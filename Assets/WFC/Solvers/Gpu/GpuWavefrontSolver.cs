@@ -11,8 +11,8 @@ namespace WFC.Solvers.Gpu
     /// then propagate with ping-pong queues (DispatchIndirect) until the queue is empty. Contradiction → full restart.
     /// Host syncs per collapse: 1 (argmin) + 1 per two propagation levels + 1 (contradiction flag).
     ///
-    /// Changed from legacy: "seed" is also set before the first argmin (legacy used whatever value the shader asset
-    /// held from a previous run), so runs are reproducible.
+    /// Changed from legacy: shared RNG (step 4); tie-break noise and tile choice are keyed by (seed, step, cell), with
+    /// step = selection number in the run (across attempts), set before each argmin.
     /// Kept from legacy (step 5): no initial propagation from floor/ceiling; IsEnqueued race; 18-bit cell index
     /// (≤ 262,144 cells, enforced by CanSolve); propagation capped at 200 double passes.
     /// Collapses = cells collapsed by the kernel; PropagationSteps not counted (GPU-side).
@@ -105,7 +105,7 @@ namespace WFC.Solvers.Gpu
             Shader.SetInt("gridDimensionsX", P.SizeX);
             Shader.SetInt("gridDimensionsY", P.SizeY);
             Shader.SetInt("gridDimensionsZ", P.SizeZ);
-            Shader.SetInt("seed", Rng.Next(0, 1000000));
+            Shader.SetInt("seed", unchecked((int)Seed));
 
             groups = Mathf.CeilToInt(n / 64f);
             Dispatch(kInit, groups, 1, 1);
@@ -117,18 +117,19 @@ namespace WFC.Solvers.Gpu
             var min = new uint[1];
             var count = new uint[1];
             var flag = new uint[1];
+            uint selection = 0;
 
             while (true)
             {
                 if (OutOfBudget(out SolveStatus stop)) return stop;
 
+                Shader.SetInt("selectionStep", (int)selection++);
                 Dispatch(kResetMin, 1, 1, 1);
                 Dispatch(kMinEntropy, groups, 1, 1);
                 Sync(globalMin, min);
                 if (min[0] == 0xFFFFFFFF) return SolveStatus.Success;
 
                 Dispatch(kResetQueueA, 1, 1, 1);
-                Shader.SetInt("seed", Rng.Next(0, 1000000));
                 Dispatch(kCollapse, 1, 1, 1);
                 Stats.Collapses++;
 

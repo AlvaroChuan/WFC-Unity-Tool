@@ -122,7 +122,7 @@ namespace WFC.Solvers.Cpu
             Chosen[c] = tile;
         }
 
-        protected override int Choose(int c) => T.ChooseWeighted(dom[c], NextUniform());
+        protected override int Choose(int c) => T.ChooseWeighted(dom[c], TileDraw(c));
 
         protected override bool Revise(int c)
         {
@@ -179,7 +179,7 @@ namespace WFC.Solvers.Cpu
             Chosen[c] = tile;
         }
 
-        protected override int Choose(int c) => T.ChooseWeighted(mask[c], NextUniform());
+        protected override int Choose(int c) => T.ChooseWeighted(mask[c], TileDraw(c));
 
         protected override bool Revise(int c)
         {
