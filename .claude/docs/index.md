@@ -1,0 +1,15 @@
+# Docs index
+
+## Design
+- [001 Benchmark methodology](design/001-benchmark-methodology.md) — Draft — protocol, metrics and plan to make CPU/GPU WFC variants comparable
+
+## ADR
+- [ADR-001 Data-only solvers](adr/ADR-001-data-only-solvers.md) — Accepted — refactor CPU variants in place; original kept as tag `baseline-naive`
+- [ADR-002 Standalone build benchmarks](adr/ADR-002-standalone-build-benchmarks.md) — Accepted — official numbers from IL2CPP Release build
+- [ADR-003 Native recovery, reported](adr/ADR-003-native-recovery-reported.md) — Accepted — each variant keeps its restart/retry strategy; recovery metrics reported separately
+- [ADR-004 Unified selection heuristic](adr/ADR-004-unified-selection-heuristic.md) — Accepted — min option count, uniform tie-break, weighted tile, shared counter-based RNG
+
+- [ADR-005 Zero probability = unplaceable](adr/ADR-005-zero-probability-unplaceable.md) — Superseded by ADR-006 — weight-0 tiles removed from the initial domain
+- [ADR-006 Zero weight = last resort](adr/ADR-006-zero-weight-last-resort.md) — Accepted — weight-0 tiles stay in domains; chosen only when no positive-weight option remains
+
+## Reference

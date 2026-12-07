@@ -1,0 +1,16 @@
+{
+    "name": "WFC.Core",
+    "rootNamespace": "WFC.Core",
+    "references": [
+        "hollowblink.procedural-wfc-3d-map-generator.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
