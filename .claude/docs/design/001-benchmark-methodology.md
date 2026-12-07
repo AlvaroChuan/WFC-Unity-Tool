@@ -110,9 +110,9 @@ Values in "Experimental grid" below are defaults for the first suite, to be revi
 
 ## Implementation plan
 0. This document + ADR-001…004; tag `baseline-naive` on commit 9accea6.
-1. Shared tileset preprocessing (`TileTables`: rotations, adjacency lists, 6×(≤64) bitmask table) — new `Assets/WFC/Core/`.
-2. `IWfcSolver` + `MapPresenter`; port each variant behind the interface (behaviour unchanged at this step).
-3. `WfcValidator` (adjacency + boundary checks) + EditMode tests.
+1. Shared tileset preprocessing (`TileTables`: rotations, adjacency lists, 6×(≤64) bitmask table) — new `Assets/WFC/Core/`. — Done
+2. `IWfcSolver` + `MapPresenter`; port each variant behind the interface (behaviour unchanged at this step). — Done
+3. `WfcValidator` (adjacency + boundary checks) + EditMode tests. — Done (pulled into step 2 to verify the ports)
 4. Shared counter-based RNG (PCG hash keyed by seed, step, cell), C# and HLSL, with a cross-check test.
 5. Correctness fixes, one variant at a time, each verified by the validator.
 6. Fair CPU baselines: O(1)/O(log N) min-entropy selection, flat arrays, no GameObjects in the loop.

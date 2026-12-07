@@ -1,0 +1,139 @@
+using System;
+using System.Diagnostics;
+using WFC.Core;
+
+namespace WFC.Solvers.Cpu
+{
+    /// <summary>
+    /// Shared driver for the sequential CPU variants (design 001, step 2).
+    /// Owns what must be identical across variants: attempt loop with full-map restart (ADR-003), budget checks,
+    /// timing, cell selection (min remaining options, uniform tie-break, ADR-004) and tile choice (ADR-006).
+    /// Subclasses implement the representation and propagation that make each variant distinct.
+    ///
+    /// Randomness: a System.Random seeded per run. Temporary until the shared counter-based RNG (step 4).
+    /// </summary>
+    public abstract class CpuSolverBase : IWfcSolver
+    {
+        public abstract string Name { get; }
+
+        protected WfcProblem P;
+        protected TileTables T;
+        protected int N;          // cells
+        protected int TileCount;
+        protected RunStats Stats;
+        protected Random Rng;
+
+        protected bool[] Collapsed;
+        protected int[] Entropy;  // remaining option count per cell, maintained by the subclass
+        protected int[] Chosen;   // tile per collapsed cell, -1 otherwise
+
+        private int[] tieBuffer;
+        private SolveBudget budget;
+        private Stopwatch clock;
+        private const int BudgetCheckInterval = 64;
+
+        public virtual bool CanSolve(WfcProblem problem, out string reason)
+        {
+            if (problem.HasFloor && problem.HasCeiling && problem.SizeY < 2)
+            {
+                reason = "Floor and ceiling need SizeY >= 2.";
+                return false;
+            }
+            reason = null;
+            return true;
+        }
+
+        public WfcResult Solve(WfcProblem problem, uint seed, SolveBudget solveBudget)
+        {
+            var result = new WfcResult();
+            Stats = result.Stats;
+            if (!CanSolve(problem, out string reason))
+            {
+                result.Status = SolveStatus.Unsupported;
+                result.Message = reason;
+                return result;
+            }
+
+            P = problem;
+            T = problem.Tables;
+            N = problem.CellCount;
+            TileCount = T.TileCount;
+            budget = solveBudget ?? SolveBudget.Default;
+            Rng = new Random(unchecked((int)seed));
+            clock = Stopwatch.StartNew();
+
+            Collapsed = new bool[N];
+            Entropy = new int[N];
+            Chosen = new int[N];
+            tieBuffer = new int[N];
+            Allocate();
+            Stats.SetupMs = clock.Elapsed.TotalMilliseconds;
+
+            var solveClock = Stopwatch.StartNew();
+            result.Status = SolveStatus.BudgetExhausted;
+            while (true)
+            {
+                if (budget.Cancellation.IsCancellationRequested) { result.Status = SolveStatus.Cancelled; break; }
+                if (Stats.Attempts >= budget.MaxAttempts || clock.Elapsed.TotalSeconds > budget.MaxSeconds) break;
+
+                Stats.Attempts++;
+                Array.Clear(Collapsed, 0, N);
+                for (int c = 0; c < N; c++) Chosen[c] = -1;
+
+                AttemptOutcome outcome = RunAttempt();
+                if (outcome == AttemptOutcome.Success) { result.Status = SolveStatus.Success; break; }
+                if (outcome == AttemptOutcome.Aborted)
+                {
+                    result.Status = budget.Cancellation.IsCancellationRequested ? SolveStatus.Cancelled : SolveStatus.BudgetExhausted;
+                    break;
+                }
+                Stats.Contradictions++;
+            }
+            Stats.SolveMs = solveClock.Elapsed.TotalMilliseconds;
+
+            var readClock = Stopwatch.StartNew();
+            result.TileIds = (int[])Chosen.Clone();
+            Stats.ReadbackMs = readClock.Elapsed.TotalMilliseconds;
+            return result;
+        }
+
+        protected enum AttemptOutcome { Success, Contradiction, Aborted }
+
+        /// <summary>Allocate per-run arrays (sized by N and TileCount).</summary>
+        protected abstract void Allocate();
+
+        /// <summary>One attempt from the initial state: init, boundary, collapse/propagate until done or contradiction.</summary>
+        protected abstract AttemptOutcome RunAttempt();
+
+        /// <summary>True when the run must stop (time or cancellation); call periodically inside long attempts.</summary>
+        protected bool BudgetExceeded()
+        {
+            if ((Stats.Collapses % BudgetCheckInterval) != 0) return false;
+            return budget.Cancellation.IsCancellationRequested || clock.Elapsed.TotalSeconds > budget.MaxSeconds;
+        }
+
+        /// <summary>
+        /// ADR-004: among uncollapsed cells, the minimum remaining-option count; ties broken uniformly at random.
+        /// Returns -1 if every cell is collapsed. <paramref name="minEntropy"/> = 0 signals a contradiction.
+        /// </summary>
+        protected int SelectCell(out int minEntropy)
+        {
+            minEntropy = int.MaxValue;
+            int ties = 0;
+            for (int c = 0; c < N; c++)
+            {
+                if (Collapsed[c]) continue;
+                int e = Entropy[c];
+                if (e < minEntropy) { minEntropy = e; ties = 0; }
+                if (e == minEntropy) tieBuffer[ties++] = c;
+            }
+            if (ties == 0) return -1;
+            return tieBuffer[Rng.Next(ties)];
+        }
+
+        protected double NextUniform() => Rng.NextDouble();
+
+        /// <summary>CPU solvers hold only managed arrays.</summary>
+        public virtual void Dispose() { }
+    }
+}

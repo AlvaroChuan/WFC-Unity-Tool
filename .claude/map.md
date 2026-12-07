@@ -1,37 +1,39 @@
 # Map
 
-## Assets/WFC
-- Assets/WFC/Cell3D.cs — per-cell MonoBehaviour (list options or ulong bitmask + entropy)
-- Assets/WFC/Cell3D.prefab, CellMat.mat — cell GameObject template
-
 ## Assets/WFC/Core (asmdef WFC.Core — shared, pure data; design 001)
-- Core/Direction.cs — Direction enum (Up=Z+,Down=Z-,Right=X+,Left=X-,Above=Y+,Below=Y-; values are table indices), Opposite/Offset helpers
-- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask per direction, Weights, ChooseWeighted (ADR-006); no GameObjects/asset mutation
+- Core/Direction.cs — Direction enum (Up=Z+,Down=Z-,Right=X+,Left=X-,Above=Y+,Below=Y-; values are table indices), Opposite/Offset
+- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted mask+list (ADR-006)
+- Core/Solving/SolverTypes.cs — WfcProblem (dims, index convention, Neighbour, ForcedTile), SolveBudget, RunStats, WfcResult, SolveStatus, IWfcSolver
+- Core/Validation/WfcValidator.cs — validity gate: unassigned / adjacency / boundary violations → ValidationReport
+- Core/Presentation/MapPresenter.cs — tile ids → scene objects (outside timed region); Clear
+
+## Assets/WFC/Solvers (asmdef WFC.Solvers — the 10 variants as pure-data IWfcSolver)
+- Solvers/Cpu/CpuSolverBase.cs — attempt loop (full restart), budget, timing, seeded RNG, min-entropy selection (ADR-004)
+- Solvers/Cpu/CpuSweepSolvers.cs — CPU-List, CPU-Bitmask (one full sweep per collapse); BitmaskTables helpers
+- Solvers/Cpu/CpuAc3Solvers.cs — CPU-List-AC3, CPU-Bitmask-AC3 (queue propagation)
+- Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
+- Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
+- Solvers/Gpu/GpuPatchSolvers.cs — GPU-Patch-List, GPU-Patch-Bitmask, GPU-Patch-AC3-Bitmask (layered 4x1x4 patches, layer retry); GpuBitmaskStructs
+- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 (global argmin + queue propagation)
+- Solvers/Gpu/WFCStructs.cs — blittable structs mirrored in HLSL
+
+## Assets/WFC (Assembly-CSharp front-ends)
+- WfcGeneratorBase.cs — MonoBehaviour base: build tables, Solve, validate, log, present; seed/budget fields
+- GpuGeneratorBase.cs — adds ComputeShader field
+- CPU/*.cs, GPU/*.cs — legacy component names kept for scene compatibility; each only picks its solver
+- GPU/Shaders/*.compute — WFC_shader (patch list), WFC_shaderBitmask, WFC_shaderAC3Bitmask, WFC_shaderWaveFrontAC3
+- Editor/WfcGeneratorBaseEditor.cs — inspector buttons + last-run summary for every front-end
+- Cell3D.cs, Cell3D.prefab, CellMat.mat — legacy, now unused
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
-- TileTablesTests.cs — parity vs verbatim legacy preprocessing (all tilesets), symmetry, masks, no asset mutation, choice rule
+- TileTablesTests.cs — parity vs verbatim legacy preprocessing, symmetry, masks, no asset mutation, choice rule
+- SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement; ValidatorTests; TestProblems helper
+- GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets (logs retries/attempts)
 
-## Assets/WFC/CPU (baselines, all collapse one cell per step, whole-map restart on contradiction)
-- WaveFunction3D.cs — list-based WFC, single-sweep neighbour check
-- WaveFunction3DAC3.cs — list-based WFC + AC-3 queue propagation
-- WaveFunction3DBitmask.cs — ulong-bitmask WFC (≤64 tiles)
-- WaveFunction3DAC3Bitmask.cs — bitmask + AC-3 queue (floor/ceiling seed the queue)
-- WaveFunction3DAC4.cs / WaveFunction3DAC4Bitmask.cs — AC-4 (support counts) variants
-- Editor/*Editor.cs — inspector buttons (Generate/Stop) for each variant
-
-## Assets/WFC/GPU
-- WFCStructs.cs — blittable structs shared with HLSL (list: MAX_NEIGHBOURS=50; bitmask: Uint2 masks)
-- WaveFunction3DGPU.cs + Shaders/WFC_shader.compute — list-based, 4x1x4 patch per thread, layer-by-layer, 4 overlapping offset passes
-- WaveFunction3DGPUBitmask.cs + Shaders/WFC_shaderBitmask.compute — same patch scheme, bitmask domains
-- WaveFunction3DGPUAC3Bitmask.cs + Shaders/WFC_shaderAC3Bitmask.compute — patch scheme + local AC-3 (dirty mask inside patch)
-- WaveFunction3DGPUWaveFrontAC3.cs + Shaders/WFC_shaderWaveFrontAC3.compute — global argmin (InterlockedMin), 1 collapse/iter, ping-pong queue propagation via DispatchIndirect
-- Editor/*Editor.cs — inspector buttons for GPU variants
-
-## Packages/com.hollowblink.procedural-wfc-3d-map-generator (published tool package)
-- Runtime/WaveFunction3DGPU.cs, WaveFunction3DGPUChunks.cs + WFC_shader.compute, WFC_CHUNK_Shader.compute — shipped GPU generator (list-based)
-- Runtime/Tile3D.cs, Tileset.cs, Cell3D.cs, GridUtils.cs, WFCStructs.cs — tile/socket data model
-- Editor/TIleset_Editor.cs, WFC_Generation_Editor.cs — editor tooling
+## Packages/com.hollowblink.procedural-wfc-3d-map-generator (published tool package, not modified)
+- Runtime/Tile3D.cs, Tileset.cs — tile/socket data model; Runtime/Essential Prefabs/SOLID, EMPTY (weight 0)
+- Runtime/WaveFunction3DGPU*.cs + *.compute — shipped generator (separate from Assets/WFC)
 
 ## Other
-- Assets/Resources/Tiles/*, Tilesets/* — tile prefabs and tileset assets (Colis, Mercum, …)
-- Assets/Scenes/SampleScene.unity — test scene (very large; serialized generated maps)
+- Assets/Resources/Tiles/*, Tilesets/* — tile prefabs and 5 tilesets (Colis, Mercum, Phobos, Platum, Regio)
+- Assets/Scenes/SampleScene.unity — test scene (22 MB; contains old generated maps)

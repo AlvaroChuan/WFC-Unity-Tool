@@ -1,0 +1,17 @@
+{
+    "name": "WFC.Solvers",
+    "rootNamespace": "WFC.Solvers",
+    "references": [
+        "WFC.Core",
+        "hollowblink.procedural-wfc-3d-map-generator.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

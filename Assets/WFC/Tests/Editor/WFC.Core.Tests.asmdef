@@ -3,6 +3,7 @@
     "rootNamespace": "WFC.Core.Tests",
     "references": [
         "WFC.Core",
+        "WFC.Solvers",
         "hollowblink.procedural-wfc-3d-map-generator.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

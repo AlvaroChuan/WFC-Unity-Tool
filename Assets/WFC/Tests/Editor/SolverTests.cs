@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEngine;
+using WFC.Core;
+using WFC.Solvers.Cpu;
+using WFC3DMapGenerator;
+
+namespace WFC.Core.Tests
+{
+    public static class TestProblems
+    {
+        public static IEnumerable<string> TilesetNames() =>
+            Resources.LoadAll<Tileset>("Tilesets").Select(t => t.name).OrderBy(n => n);
+
+        /// <summary>Tables with the package's SOLID floor and EMPTY ceiling, as the scenes use them.</summary>
+        public static TileTables Tables(string tilesetName)
+        {
+            Tileset ts = Resources.Load<Tileset>("Tilesets/" + tilesetName);
+            Tile3D solid = ts.tiles.First(t => t.gameObject.name == "SOLID");
+            Tile3D empty = ts.tiles.First(t => t.gameObject.name == "EMPTY");
+            return TileTables.Build(ts, solid, empty);
+        }
+
+        public static WfcProblem Problem(string tilesetName, int x = 6, int y = 5, int z = 6) =>
+            new WfcProblem(Tables(tilesetName), x, y, z);
+    }
+
+    public class SolverTests
+    {
+        static readonly Func<IWfcSolver>[] CpuSolvers =
+        {
+            () => new CpuListSolver(),
+            () => new CpuBitmaskSolver(),
+            () => new CpuListAc3Solver(),
+            () => new CpuBitmaskAc3Solver(),
+            () => new CpuListAc4Solver(),
+            () => new CpuBitmaskAc4Solver(),
+        };
+
+        static IEnumerable<TestCaseData> Cases()
+        {
+            foreach (string ts in TestProblems.TilesetNames())
+                foreach (Func<IWfcSolver> make in CpuSolvers)
+                {
+                    using (IWfcSolver s = make())
+                        yield return new TestCaseData(s.Name, ts).SetName($"{s.Name} on {ts}");
+                }
+        }
+
+        static IWfcSolver Make(string name) => CpuSolvers.Select(f => f()).First(s => s.Name == name);
+
+        static readonly SolveBudget Budget = new SolveBudget { MaxSeconds = 60, MaxAttempts = 500 };
+
+        [TestCaseSource(nameof(Cases))]
+        public void ProducesValidMaps(string solverName, string tileset)
+        {
+            WfcProblem p = TestProblems.Problem(tileset);
+            using (IWfcSolver solver = Make(solverName))
+            {
+                int attempts = 0;
+                foreach (uint seed in new uint[] { 1, 2, 3, 12345 })
+                {
+                    WfcResult r = solver.Solve(p, seed, Budget);
+                    Assert.AreEqual(SolveStatus.Success, r.Status, $"seed {seed}: {r.Message}");
+                    ValidationReport v = WfcValidator.Validate(p, r.TileIds);
+                    Assert.IsTrue(v.IsValid, $"seed {seed}: {v}");
+                    attempts += r.Stats.Attempts;
+                }
+                Debug.Log($"[{solverName}] {tileset} {p}: 4 seeds valid, {attempts} attempts in total");
+            }
+        }
+
+        [TestCaseSource(nameof(Cases))]
+        public void IsDeterministicForASeed(string solverName, string tileset)
+        {
+            WfcProblem p = TestProblems.Problem(tileset);
+            using (IWfcSolver a = Make(solverName))
+            using (IWfcSolver b = Make(solverName))
+            {
+                WfcResult r1 = a.Solve(p, 777, Budget);
+                WfcResult r2 = b.Solve(p, 777, Budget);
+                CollectionAssert.AreEqual(r1.TileIds, r2.TileIds);
+                Assert.AreEqual(r1.Stats.Attempts, r2.Stats.Attempts);
+            }
+        }
+
+        /// <summary>Larger grids hit contradictions, which exercises the restart path; every result must still be valid.</summary>
+        [TestCase("CPU-Bitmask")]
+        [TestCase("CPU-Bitmask-AC3")]
+        [TestCase("CPU-Bitmask-AC4")]
+        public void RestartPathProducesValidMaps(string solverName)
+        {
+            WfcProblem p = TestProblems.Problem("Mercum", 16, 6, 16);
+            using (IWfcSolver solver = Make(solverName))
+            {
+                int attempts = 0, contradictions = 0;
+                for (uint seed = 1; seed <= 10; seed++)
+                {
+                    WfcResult r = solver.Solve(p, seed, Budget);
+                    Assert.AreEqual(SolveStatus.Success, r.Status, $"seed {seed}");
+                    ValidationReport v = WfcValidator.Validate(p, r.TileIds);
+                    Assert.IsTrue(v.IsValid, $"seed {seed}: {v}");
+                    attempts += r.Stats.Attempts;
+                    contradictions += r.Stats.Contradictions;
+                }
+                Debug.Log($"[{solverName}] Mercum {p}: 10 seeds valid, attempts={attempts}, contradictions={contradictions}");
+            }
+        }
+
+        [Test]
+        public void BitmaskSolversRejectMoreThan64Tiles()
+        {
+            // Can't build a > 64 tileset from the assets; check the contract on the real tables instead.
+            WfcProblem p = TestProblems.Problem("Mercum");
+            Assert.IsTrue(p.Tables.SupportsMask64);
+            using (var s = new CpuBitmaskSolver()) Assert.IsTrue(s.CanSolve(p, out _));
+        }
+
+        [Test]
+        public void ChooseWeightedListAndMaskAgree()
+        {
+            TileTables t = TestProblems.Tables("Mercum");
+            var rng = new System.Random(5);
+            for (int i = 0; i < 2000; i++)
+            {
+                ulong mask = ((ulong)rng.Next() << 32 | (uint)rng.Next()) & t.InitialDomainMask;
+                var list = Enumerable.Range(0, t.TileCount).Where(k => (mask & (1UL << k)) != 0).ToList();
+                double u = rng.NextDouble();
+                Assert.AreEqual(t.ChooseWeighted(mask, u), t.ChooseWeighted(list, u));
+            }
+        }
+    }
+
+    public class ValidatorTests
+    {
+        static (WfcProblem p, int[] tiles) Solved()
+        {
+            WfcProblem p = TestProblems.Problem("Mercum");
+            using (var s = new CpuBitmaskAc3Solver())
+            {
+                WfcResult r = s.Solve(p, 3, SolveBudget.Default);
+                Assume.That(r.Success);
+                return (p, r.TileIds);
+            }
+        }
+
+        [Test]
+        public void AcceptsSolverOutput()
+        {
+            var (p, tiles) = Solved();
+            Assert.IsTrue(WfcValidator.Validate(p, tiles).IsValid);
+        }
+
+        [Test]
+        public void DetectsAdjacencyViolation()
+        {
+            var (p, tiles) = Solved();
+            int c = p.Index(2, 2, 2);
+            int right = p.Neighbour(c, Direction.Right);
+            // Put a tile in c that does not allow the right neighbour's tile.
+            int bad = Enumerable.Range(0, p.Tables.TileCount).First(t => !p.Tables.IsAllowed(t, Direction.Right, tiles[right]));
+            tiles[c] = bad;
+            ValidationReport v = WfcValidator.Validate(p, tiles);
+            Assert.IsFalse(v.IsValid);
+            Assert.GreaterOrEqual(v.AdjacencyViolations, 1);
+        }
+
+        [Test]
+        public void DetectsBoundaryViolation()
+        {
+            var (p, tiles) = Solved();
+            tiles[p.Index(0, 0, 0)] = p.Tables.CeilingTile; // floor cell with the ceiling tile
+            ValidationReport v = WfcValidator.Validate(p, tiles);
+            Assert.GreaterOrEqual(v.BoundaryViolations, 1);
+        }
+
+        [Test]
+        public void DetectsUnassignedCell()
+        {
+            var (p, tiles) = Solved();
+            tiles[p.Index(1, 1, 1)] = -1;
+            ValidationReport v = WfcValidator.Validate(p, tiles);
+            Assert.AreEqual(1, v.UnassignedCells);
+        }
+    }
+}

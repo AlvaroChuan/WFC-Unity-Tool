@@ -95,6 +95,33 @@ namespace WFC.Core
             return -1; // unreachable
         }
 
+        /// <summary>
+        /// Same rule as <see cref="ChooseWeighted(ulong, double)"/> for list domains (no 64-tile limit).
+        /// <paramref name="domain"/> must be in ascending tile order; then both overloads return the same tile for the same u.
+        /// </summary>
+        public int ChooseWeighted(IReadOnlyList<int> domain, double u)
+        {
+            int count = domain.Count;
+            if (count == 0) return -1;
+            long total = 0;
+            for (int i = 0; i < count; i++) total += Weights[domain[i]];
+
+            if (total > 0)
+            {
+                long target = (long)(u * total);
+                if (target >= total) target = total - 1;
+                for (int i = 0; i < count; i++)
+                {
+                    target -= Weights[domain[i]];
+                    if (target < 0) return domain[i];
+                }
+            }
+
+            int k = (int)(u * count);
+            if (k >= count) k = count - 1;
+            return domain[k];
+        }
+
         private static int TrailingZeroCount(ulong v)
         {
             int n = 0;
