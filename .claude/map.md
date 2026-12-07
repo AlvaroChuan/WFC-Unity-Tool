@@ -2,13 +2,14 @@
 
 ## Assets/WFC/Core (asmdef WFC.Core — shared, pure data; design 001)
 - Core/Direction.cs — Direction enum (Up=Z+,Down=Z-,Right=X+,Left=X-,Above=Y+,Below=Y-; values are table indices), Opposite/Offset
-- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted mask+list (ADR-006)
+- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask+list (ADR-006)
+- Core/WfcRandom.cs — shared counter-based RNG (PCG hash): Hash, Key(seed, purpose), Mix(key, x), Range(r, n); mirrored by GPU/Shaders/WfcRandom.hlsl
 - Core/Solving/SolverTypes.cs — WfcProblem (dims, index convention, Neighbour, ForcedTile), SolveBudget, RunStats, WfcResult, SolveStatus, IWfcSolver
 - Core/Validation/WfcValidator.cs — validity gate: unassigned / adjacency / boundary violations → ValidationReport
 - Core/Presentation/MapPresenter.cs — tile ids → scene objects (outside timed region); Clear
 
 ## Assets/WFC/Solvers (asmdef WFC.Solvers — the 10 variants as pure-data IWfcSolver)
-- Solvers/Cpu/CpuSolverBase.cs — attempt loop (full restart), budget, timing, seeded RNG, min-entropy selection (ADR-004)
+- Solvers/Cpu/CpuSolverBase.cs — attempt loop (full restart), budget, timing, WfcRandom draws (TileDraw), min-entropy selection (ADR-004)
 - Solvers/Cpu/CpuSweepSolvers.cs — CPU-List, CPU-Bitmask (one full sweep per collapse); BitmaskTables helpers
 - Solvers/Cpu/CpuAc3Solvers.cs — CPU-List-AC3, CPU-Bitmask-AC3 (queue propagation)
 - Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
@@ -22,6 +23,7 @@
 - GpuGeneratorBase.cs — adds ComputeShader field
 - CPU/*.cs, GPU/*.cs — legacy component names kept for scene compatibility; each only picks its solver
 - GPU/Shaders/*.compute — WFC_shader (patch list), WFC_shaderBitmask, WFC_shaderAC3Bitmask, WFC_shaderWaveFrontAC3
+- GPU/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom (WfcHash/WfcKey/WfcMix/WfcRange), included by every kernel
 - Editor/WfcGeneratorBaseEditor.cs — inspector buttons + last-run summary for every front-end
 - Cell3D.cs, Cell3D.prefab, CellMat.mat — legacy, now unused
 
@@ -29,6 +31,7 @@
 - TileTablesTests.cs — parity vs verbatim legacy preprocessing, symmetry, masks, no asset mutation, choice rule
 - SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement; ValidatorTests; TestProblems helper
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets (logs retries/attempts)
+- RandomTests.cs + RandomCheck.compute — RNG reference values, uniformity, bit-exact C# == HLSL cross-check
 
 ## Packages/com.hollowblink.procedural-wfc-3d-map-generator (published tool package, not modified)
 - Runtime/Tile3D.cs, Tileset.cs — tile/socket data model; Runtime/Essential Prefabs/SOLID, EMPTY (weight 0)

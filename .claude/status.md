@@ -8,30 +8,34 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 ## Done
 - Step 0: design 001, ADR-001…004, ADR-006 (supersedes ADR-005); tag `baseline-naive` → 9accea6 (local).
 - Step 1 (commit 34b6be2): shared `TileTables`; parity with legacy preprocessing on all 5 tilesets.
-- Step 2 (+ step 3 validator pulled forward): `IWfcSolver` interface, `WfcValidator`, `MapPresenter`; all 10 variants ported to
-  pure-data solvers in `Assets/WFC/Solvers` with legacy semantics; legacy components are thin front-ends (`WfcGeneratorBase`).
-  110/110 EditMode tests: every variant valid + deterministic on all 5 tilesets.
-  Changes vs legacy (documented in class comments): seeded per-run RNG; O(N) min-entropy scan instead of copy+sort;
-  GPU layer loop synchronous (no AsyncGPUReadback frame wait); wavefront seeds `seed` before first argmin; offset via SetInts;
-  GPU-Patch-List refuses > 50 tiles; rotated tiles now instantiate the full original prefab.
+- Step 2 + validator (commit b66f255): `IWfcSolver`, `WfcValidator`, `MapPresenter`; 10 variants as pure-data solvers in
+  `Assets/WFC/Solvers`; legacy components are thin front-ends (`WfcGeneratorBase`).
+- Step 4 (commit cc7d859): shared counter-based RNG `WfcRandom` (C#) / `WfcRandom.hlsl` (PCG hash, ADR-004).
+  System.Random and all shader LCGs / `%64` noise removed. Keys:
+  - CPU: tie-break `Range(Mix(Key(seed,TieBreak), k), ties)`, tile `Mix(Mix(Key(seed,TileChoice), k), cell)`; k = selection number in the run.
+  - GPU patch: `dispatchIndex` (every dispatch of the run) + patch iteration + cell; tie-break = min 32-bit noise in the patch.
+  - GPU wavefront: `selectionStep` (host counter) + cell; noise still 6 bits (see notes).
+  - `ChooseWeighted(domain, uint r)` uses `Range` (multiply-high), so the GPU can reproduce it exactly once weights follow ADR-006.
+  115/115 EditMode tests pass, incl. bit-exact C# == HLSL cross-check on RTX 4080 / D3D11.
 
 ## In progress
-- Step 2 committed WITHOUT an in-Editor check: user still has to open SampleScene and run one CPU and one GPU component
-  (risk points: AC3-Bitmask class rename, GPU `solidTile` → `floorTile` via FormerlySerializedAs). After that, delete Cell3D.cs/.prefab/CellMat.mat.
+- In-Editor check still pending (user): open SampleScene, run one CPU and one GPU component (risk points: AC3-Bitmask
+  class rename, GPU `solidTile` → `floorTile` via FormerlySerializedAs). Then delete Cell3D.cs/.prefab/CellMat.mat.
 
 ## Next
-1. Step 4: shared counter-based RNG (PCG hash) in C# + HLSL with cross-check test; replace System.Random and shader LCGs.
-2. Step 5: correctness fixes (list below), each verified by tests.
-3. Step 6: fair CPU baselines; Step 7: benchmark harness (`BenchmarkSuite`).
+1. Step 5: correctness fixes (list below), each verified by tests.
+2. Step 6: fair CPU baselines; Step 7: benchmark harness (`BenchmarkSuite`).
 
 ## Blockers / notes
 - Run tests: Unity 6000.0.60f1 batch mode `-runTests -testPlatform EditMode -assemblyNames WFC.Core.Tests` (Editor closed);
-  revert ProjectSettings/ProjectVersion.txt afterwards (batch mode rewrites the revision hash). Full suite ≈ 40 s + startup.
+  revert ProjectSettings/ProjectVersion.txt afterwards (batch mode rewrites the revision hash). Full suite ≈ 46 s + startup.
 - Known legacy bugs (step 5). Latent with current tilesets = no invalid maps, but they distort costs:
-  - wavefront: no initial propagation from floor/ceiling → extra full restarts (14–18 attempts / 10 seeds at 12x5x12);
-  - wavefront: IsEnqueued duplicate race; 18-bit index (CanSolve caps at 262,144 cells); 200-pass propagation cap;
+  - wavefront: no initial propagation from floor/ceiling → extra full restarts;
+  - wavefront: argmin packs entropy|6-bit noise|18-bit index → tie-break not uniform (low index wins on equal noise),
+    caps at 262,144 cells. Fix idea: two-pass argmin (key = entropy|24-bit noise, then min index among equal keys);
+  - wavefront: IsEnqueued duplicate race; 200-pass propagation cap;
   - patch drivers regenerate the ceiling layer (masked: tilesets only allow EMPTY above the top terrain layer);
   - GPU-Patch-List: unused option slots are 0 not -1; RestartCells writes options 0..49 regardless of tile count;
   - AC4: CollapseTo doesn't check the target is possible; tiles without neighbours in a direction not banned at init;
-  - GPU tie-break noise `(i*1973+seed*9277)%64` not uniform; GPU weights `max(1,p)` vs ADR-006.
+  - GPU weights `max(1,p)` vs ADR-006 (CPU `ChooseWeighted` is the reference; GPU must match it exactly).
 - Cell3D.cs / Cell3D.prefab / CellMat.mat are unused now; delete after user confirms the scene works.
