@@ -107,14 +107,14 @@ namespace WFC.Core.Tests
             Tileset tileset = Load(tilesetName);
             string Snapshot() => string.Join("|", tileset.tiles.Select(t =>
                 $"{t.upNeighbours.Count},{t.downNeighbours.Count},{t.rightNeighbours.Count},{t.leftNeighbours.Count},{t.aboveNeighbours.Count},{t.belowNeighbours.Count},{t.upSocket.socket_name},{t.aboveSocket.rotationIndex}"));
-            int objectsBefore = Object.FindObjectsByType<Tile3D>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
+            int objectsBefore = Object.FindObjectsByType<Tile3D>(FindObjectsInactive.Include).Length;
             string before = Snapshot();
 
             TileTables.Build(tileset);
 
             Assert.AreEqual(before, Snapshot(), "prefab data changed");
             Assert.AreEqual(objectsBefore,
-                Object.FindObjectsByType<Tile3D>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length,
+                Object.FindObjectsByType<Tile3D>(FindObjectsInactive.Include).Length,
                 "Build created scene objects");
         }
 

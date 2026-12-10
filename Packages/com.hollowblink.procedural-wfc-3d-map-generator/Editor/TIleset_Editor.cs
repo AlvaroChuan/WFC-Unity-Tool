@@ -14,61 +14,59 @@ namespace WFC3DMapGenerator
 
         // Preview and main
         [SerializeField] private VisualTreeAsset m_UXML;
-        [SerializeField] private VisualElement m_PreviewContainer;
-        [SerializeField] private IMGUIContainer m_ImguiContainer;
+        private VisualElement m_PreviewContainer;
+        private IMGUIContainer m_ImguiContainer;
 
         // Tileset options
-        [SerializeField] private DropdownField m_TilesetDropdown;
-        [SerializeField] private TextField m_TilesetNameField;
-        [SerializeField] private FloatField m_TileSizeField;
+        private DropdownField m_TilesetDropdown;
+        private TextField m_TilesetNameField;
+        private FloatField m_TileSizeField;
 
         // Tile options
-        [SerializeField] private DropdownField m_TileDropdown;
-        [SerializeField] private TextField m_TileNameField;
-        [SerializeField] private TextField m_TileTypeField;
-        [SerializeField] private IntegerField m_TileProbabilityField;
-        [SerializeField] private ObjectField m_SelectedGameObjectField;
-        [SerializeField] private Toggle m_TileVariation90, m_TileVariation180, m_TileVariation270;
+        private DropdownField m_TileDropdown;
+        private TextField m_TileNameField;
+        private TextField m_TileTypeField;
+        private IntegerField m_TileProbabilityField;
+        private ObjectField m_SelectedGameObjectField;
+        private Toggle m_TileVariation90, m_TileVariation180, m_TileVariation270;
 
         // Transform override
-        [SerializeField] private Vector3Field m_PositionField, m_RotationField, m_ScaleField;
+        private Vector3Field m_PositionField, m_RotationField, m_ScaleField;
 
         // Excluded tile types
-        [SerializeField]
         private Foldout m_ExcludedNeighboursFrontFoldout, m_ExcludedNeighboursRightFoldout,
                                          m_ExcludedNeighboursLeftFoldout, m_ExcludedNeighboursBackFoldout;
-        [SerializeField]
         private List<Toggle> m_ExcludedNeighboursFrontToggles = new List<Toggle>(), m_ExcludedNeighboursRightToggles = new List<Toggle>(),
                                               m_ExcludedNeighboursLeftToggles = new List<Toggle>(), m_ExcludedNeighboursBackToggles = new List<Toggle>();
 
         // Socket type creation
-        [SerializeField] private TextField m_SocketTypeNameField;
-        [SerializeField] private DropdownField m_SocketTypeDropdownField;
-        [SerializeField] private Button m_CreateSocketTypeButton, m_DeleteSocketTypeButton;
+        private TextField m_SocketTypeNameField;
+        private DropdownField m_SocketTypeDropdownField;
+        private Button m_CreateSocketTypeButton, m_DeleteSocketTypeButton;
 
         // Socket options
-        [SerializeField] private DropdownField m_SocketTypeDropdownFront;
-        [SerializeField] private Toggle m_SymetricFrontToggle, m_FlippedFrontToggle;
-        [SerializeField] private DropdownField m_SocketTypeDropdownRight;
-        [SerializeField] private Toggle m_SymetricRightToggle, m_FlippedRightToggle;
-        [SerializeField] private DropdownField m_SocketTypeDropdownLeft;
-        [SerializeField] private Toggle m_SymetricLeftToggle, m_FlippedLeftToggle;
-        [SerializeField] private DropdownField m_SocketTypeDropdownBack;
-        [SerializeField] private Toggle m_SymetricBackToggle, m_FlippedBackToggle;
-        [SerializeField] private DropdownField m_SocketTypeDropdownTop;
-        [SerializeField] private Toggle m_RotationallyInvariantToggleTop;
-        [SerializeField] private DropdownField m_SocketTypeDropdownBottom;
-        [SerializeField] private Toggle m_RotationallyInvariantToggleBottom;
+        private DropdownField m_SocketTypeDropdownFront;
+        private Toggle m_SymetricFrontToggle, m_FlippedFrontToggle;
+        private DropdownField m_SocketTypeDropdownRight;
+        private Toggle m_SymetricRightToggle, m_FlippedRightToggle;
+        private DropdownField m_SocketTypeDropdownLeft;
+        private Toggle m_SymetricLeftToggle, m_FlippedLeftToggle;
+        private DropdownField m_SocketTypeDropdownBack;
+        private Toggle m_SymetricBackToggle, m_FlippedBackToggle;
+        private DropdownField m_SocketTypeDropdownTop;
+        private Toggle m_RotationallyInvariantToggleTop;
+        private DropdownField m_SocketTypeDropdownBottom;
+        private Toggle m_RotationallyInvariantToggleBottom;
 
         // Save button
-        [SerializeField] private Button m_SaveButton;
+        private Button m_SaveButton;
 
         //--------------------------------------------------------------------------------------------------------------------------------------
 
         // Internal variables
 
         // Preview
-        [SerializeField] private PreviewRenderUtility m_PreviewRenderUtility;
+        private PreviewRenderUtility m_PreviewRenderUtility;
         [SerializeField] private GameObject m_SocketHelper;
         [SerializeField] private GameObject m_SelectedGameObjectInstance;
         [SerializeField] private GameObject m_SocketHelperInstance;

@@ -9,18 +9,18 @@ namespace WFC3DMapGenerator
     {
         // UI elements
         [SerializeField] private VisualTreeAsset m_UXML;
-        [SerializeField] private RadioButtonGroup m_GenerationStrategy;
-        [SerializeField] private DropdownField m_TilesetDropdown;
-        [SerializeField] private DropdownField m_MapDropdown;
-        [SerializeField] private VisualElement m_MapSizeSliderContainer;
-        [SerializeField] private SliderInt m_MapSizeX;
-        [SerializeField] private SliderInt m_MapSizeY;
-        [SerializeField] private SliderInt m_MapSizeZ;
-        [SerializeField] private Vector3IntField m_MapSizeField;
-        [SerializeField] private VisualElement m_VisualElementWarning;
-        [SerializeField] private VisualElement m_VisualElementTilesetWarning;
-        [SerializeField] private ProgressBar m_ProgressBar;
-        [SerializeField] private Button m_GenerateButton;
+        private RadioButtonGroup m_GenerationStrategy;
+        private DropdownField m_TilesetDropdown;
+        private DropdownField m_MapDropdown;
+        private VisualElement m_MapSizeSliderContainer;
+        private SliderInt m_MapSizeX;
+        private SliderInt m_MapSizeY;
+        private SliderInt m_MapSizeZ;
+        private Vector3IntField m_MapSizeField;
+        private VisualElement m_VisualElementWarning;
+        private VisualElement m_VisualElementTilesetWarning;
+        private ProgressBar m_ProgressBar;
+        private Button m_GenerateButton;
 
         // Internal variables
         [HideInInspector] [SerializeField] private bool m_UseChunks;
@@ -51,7 +51,7 @@ namespace WFC3DMapGenerator
             m_MapSize = new Vector3Int(4, 3, 4);
 
             // Check if there's a generation in progress and set the selected map accordingly
-            WaveFunction3DGPUChunks[] tempSearch = FindObjectsByType<WaveFunction3DGPUChunks>(FindObjectsSortMode.None);
+            WaveFunction3DGPUChunks[] tempSearch = FindObjectsByType<WaveFunction3DGPUChunks>();
             foreach (WaveFunction3DGPUChunks wfc in tempSearch)
             {
                 if (!wfc.IsFinished())
@@ -101,7 +101,7 @@ namespace WFC3DMapGenerator
             m_MapDropdown = rootVisualElement.Q<DropdownField>("mapSelector");
             if (m_MapDropdown != null)
             {
-                m_MapDropdown.choices = FindObjectsByType<WaveFunction3DGPUChunks>(FindObjectsSortMode.None)
+                m_MapDropdown.choices = FindObjectsByType<WaveFunction3DGPUChunks>()
                 .Select(wfc => wfc.name)
                 .ToList();
                 m_MapDropdown.choices.Add("New map");
@@ -183,14 +183,14 @@ namespace WFC3DMapGenerator
         {
             if (m_MapDropdown != null)
             {
-                m_MapDropdown.choices = FindObjectsByType<WaveFunction3DGPUChunks>(FindObjectsSortMode.None)
+                m_MapDropdown.choices = FindObjectsByType<WaveFunction3DGPUChunks>()
                     .Select(wfc => wfc.name)
                     .ToList();
                 m_MapDropdown.choices.Add("New map");
                 m_MapDropdown.RegisterValueChangedCallback(evt =>
                 {
                     if (evt.newValue == "New map") m_SelectedMap = null;
-                    else m_SelectedMap = FindObjectsByType<WaveFunction3DGPUChunks>(FindObjectsSortMode.None)
+                    else m_SelectedMap = FindObjectsByType<WaveFunction3DGPUChunks>()
                                         .FirstOrDefault(wfc => wfc.name == evt.newValue)?.gameObject;
                 });
             }
@@ -291,7 +291,7 @@ namespace WFC3DMapGenerator
         private void SetMap(ChangeEvent<string> evt)
         {
             if (evt.newValue == "New map") m_SelectedMap = null;
-            else m_SelectedMap = FindObjectsByType<WaveFunction3DGPUChunks>(FindObjectsSortMode.None)
+            else m_SelectedMap = FindObjectsByType<WaveFunction3DGPUChunks>()
                                 .FirstOrDefault(wfc => wfc.name == evt.newValue)?.gameObject;
         }
 

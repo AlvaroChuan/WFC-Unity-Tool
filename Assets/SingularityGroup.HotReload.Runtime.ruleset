@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Silences Unity 6.7 analyzer warnings in the third-party Hot Reload package.
+     Kept outside the package so it survives Hot Reload updates. -->
+<RuleSet Name="SingularityGroup.HotReload.Runtime" Description="Suppress Unity analyzer warnings for Hot Reload" ToolsVersion="16.0">
+  <Rules AnalyzerId="Unity.Analyzers" RuleNamespace="Unity.Analyzers">
+    <Rule Id="UAC0005" Action="None" />
+    <Rule Id="UAC0007" Action="None" />
+    <Rule Id="UAC0009" Action="None" />
+    <Rule Id="UAC0020" Action="None" />
+    <Rule Id="CS0618" Action="None" />
+  </Rules>
+</RuleSet>
