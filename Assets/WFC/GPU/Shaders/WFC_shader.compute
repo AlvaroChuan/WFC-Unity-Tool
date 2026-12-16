@@ -61,6 +61,10 @@ uint3 cellsToCheck[X_EXTENSION * Y_EXTENSION * Z_EXTENSION];
 
 // Buffers
 StructuredBuffer<Tile3DStruct> tileObjects;
+// Tile choice (ADR-006), shared with every kernel; mirror of TileTables.ChooseWeighted.
+#define WFC_WEIGHT(t) tileObjects[t].probability
+#include "WfcChoose.hlsl"
+
 RWStructuredBuffer<Cell3DStruct> output;
 RWStructuredBuffer<int> state;
 
@@ -269,25 +273,8 @@ bool CollapseCell(int cellToCollapseIndex)
     // Collapse the cell
     output[cellToCollapseIndex].colapsed = 1;
 
-    int maxOptions = 0;
-    uint totalWeight = 0;
-    for(maxOptions = 0; maxOptions < MAX_NEIGHBOURS; maxOptions++)
-    {
-        int t = output[cellToCollapseIndex].tileOptions[maxOptions];
-        if(t == -1) break;
-        totalWeight += max(1, tileObjects[t].probability);
-    }
-    
-    if (totalWeight == 0) totalWeight = 1;
-    uint targetWeight = WfcRange(r, totalWeight);
-    uint currentWeight = 0;
-    
-    int temp = output[cellToCollapseIndex].tileOptions[0];
-    for(int i = 0; i < maxOptions; i++) {
-        int t = output[cellToCollapseIndex].tileOptions[i];
-        currentWeight += max(1, tileObjects[t].probability);
-        if (currentWeight > targetWeight) { temp = t; break; }
-    }
+    // ADR-006 rule (step 5 fix: legacy used max(1, p), i.e. weight-0 tiles drawn as weight 1).
+    int temp = WfcChooseWeightedList(output[cellToCollapseIndex].tileOptions, r);
 
     ClearArray(output[cellToCollapseIndex].tileOptions);
     output[cellToCollapseIndex].tileOptions[0] = temp;

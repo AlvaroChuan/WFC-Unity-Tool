@@ -15,7 +15,7 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   - CPU: tie-break `Range(Mix(Key(seed,TieBreak), k), ties)`, tile `Mix(Mix(Key(seed,TileChoice), k), cell)`; k = selection number in the run.
   - GPU patch: `dispatchIndex` (every dispatch of the run) + patch iteration + cell; tie-break = min 32-bit noise in the patch.
   - GPU wavefront: `selectionStep` (host counter) + cell; noise still 6 bits (see notes).
-  - `ChooseWeighted(domain, uint r)` uses `Range` (multiply-high), so the GPU can reproduce it exactly once weights follow ADR-006.
+  - `ChooseWeighted(domain, uint r)` uses `Range` (multiply-high); GPU mirror in WfcChoose.hlsl.
   115/115 EditMode tests pass, incl. bit-exact C# == HLSL cross-check on RTX 4080 / D3D11.
 - In-Editor check passed (user, 2026-12-16): SampleScene CPU + GPU components work after the refactor.
   Legacy Cell3D.cs / Cell3D.prefab / CellMat.mat deleted (commit 734a5d8).
@@ -27,7 +27,10 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   1. AC4 initial zero-support bans + CollapseTo/emptied-domain contradiction — DONE (ff780c1).
   2. GPU-Patch-List option slots (-1 past TileCount on host + RestartCells, `totalTiles` uniform) — DONE. Latent on
      D3D11 (OOB reads return 0; fake options only raise entropy): GPU results identical before/after.
-     GpuSolverTests.ProducesValidMaps now asserts all 200 runs valid (was log-only).
+     GpuSolverTests.ProducesValidMaps now asserts all 200 runs valid (was log-only). (5cc0acc)
+  3. GPU tile choice = ADR-006 via shared WfcChoose.hlsl (was max(1,p) and tile order 0,32,1,33,...) — DONE.
+     Bit-exact vs C# (GpuChoiceTests). Effect: patch variants retry more on Phobos (e.g. 117 -> 292 local retries,
+     12x5x12 x10 seeds) since weight-0 tiles are last resort now; Patch-List and Patch-Bitmask now identical.
 
 ## Next
 1. Step 5: correctness fixes (list below), each verified by tests.
@@ -44,4 +47,3 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
     caps at 262,144 cells. Fix idea: two-pass argmin (key = entropy|24-bit noise, then min index among equal keys);
   - wavefront: IsEnqueued duplicate race; 200-pass propagation cap;
   - patch drivers regenerate the ceiling layer (masked: tilesets only allow EMPTY above the top terrain layer);
-  - GPU weights `max(1,p)` vs ADR-006 (CPU `ChooseWeighted` is the reference; GPU must match it exactly).

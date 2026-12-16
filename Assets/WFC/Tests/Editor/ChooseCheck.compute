@@ -1,0 +1,32 @@
+// Test-only kernel for CorrectnessTests: evaluates WfcChoose.hlsl on host-chosen domains so the GPU tile choice can be
+// compared with TileTables.ChooseWeighted (ADR-006) bit for bit.
+#pragma kernel CSMain
+
+#define MAX_NEIGHBOURS 50
+StructuredBuffer<int> Weights;
+#define WFC_WEIGHT(t) Weights[t]
+#include "../../GPU/Shaders/WfcChoose.hlsl"
+
+uint count;
+uint tileCount;
+StructuredBuffer<uint2> Masks;
+StructuredBuffer<uint> Draws;
+RWStructuredBuffer<int> Results; // 2 per input: mask overload, list overload (-2 if tileCount > MAX_NEIGHBOURS)
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= count) return;
+    uint2 mask = Masks[i];
+    uint r = Draws[i];
+    Results[2 * i] = WfcChooseWeightedMask(mask, tileCount, r);
+
+    if (tileCount > MAX_NEIGHBOURS) { Results[2 * i + 1] = -2; return; }
+    int options[MAX_NEIGHBOURS];
+    uint n = 0, t;
+    for (t = 0; t < MAX_NEIGHBOURS; t++) options[t] = -1;
+    for (t = 0; t < tileCount; t++)
+        if (WfcHasTile(mask, t)) options[n++] = (int)t;
+    Results[2 * i + 1] = WfcChooseWeightedList(options, r);
+}

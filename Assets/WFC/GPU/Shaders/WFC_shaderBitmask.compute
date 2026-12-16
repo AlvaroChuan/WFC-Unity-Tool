@@ -43,6 +43,10 @@ uint3 cellsToCheck[X_EXTENSION * Y_EXTENSION * Z_EXTENSION];
 
 // Buffers
 StructuredBuffer<Tile3DStructBitmask> tileObjects;
+// Tile choice (ADR-006), shared with every kernel; mirror of TileTables.ChooseWeighted.
+#define WFC_WEIGHT(t) tileObjects[t].probability
+#include "WfcChoose.hlsl"
+
 RWStructuredBuffer<Cell3DStructBitmask> output;
 RWStructuredBuffer<int> state;
 
@@ -171,34 +175,8 @@ bool CollapseCell(int cellToCollapseIndex)
 
     uint2 mask = output[cellToCollapseIndex].possibleMask;
     
-    uint totalWeight = 0;
-    for(int i = 0; i < 32; i++) {
-        if ((mask.x & (1u << i)) != 0) totalWeight += max(1, tileObjects[i].probability);
-        if ((mask.y & (1u << i)) != 0 && (i + 32) < totalTiles) totalWeight += max(1, tileObjects[i+32].probability);
-    }
-    
-    if (totalWeight == 0) totalWeight = 1;
-    uint targetWeight = WfcRange(r, totalWeight);
-    uint currentWeight = 0;
-    int selectedTile = -1;
-
-    for(int t = 0; t < 32; t++) {
-        if ((mask.x & (1u << t)) != 0) {
-            currentWeight += max(1, tileObjects[t].probability);
-            if (currentWeight > targetWeight) { selectedTile = t; break; }
-        }
-        if ((mask.y & (1u << t)) != 0 && (t + 32) < totalTiles) {
-            currentWeight += max(1, tileObjects[t+32].probability);
-            if (currentWeight > targetWeight) { selectedTile = t + 32; break; }
-        }
-    }
-
-    if (selectedTile == -1) {
-        for(int t = 0; t < 32; t++) {
-            if ((mask.x & (1u << t)) != 0) { selectedTile = t; break; }
-            if ((mask.y & (1u << t)) != 0 && (t + 32) < totalTiles) { selectedTile = t + 32; break; }
-        }
-    }
+    // ADR-006 rule, ascending tile order (step 5 fix: legacy used max(1, p) and visited tiles 0, 32, 1, 33, ...).
+    int selectedTile = WfcChooseWeightedMask(mask, (uint)totalTiles, r);
 
     if (selectedTile < 32) {
         output[cellToCollapseIndex].possibleMask = uint2(1u << selectedTile, 0);

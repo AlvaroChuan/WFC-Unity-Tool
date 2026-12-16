@@ -24,6 +24,7 @@
 - CPU/*.cs, GPU/*.cs — legacy component names kept for scene compatibility; each only picks its solver
 - GPU/Shaders/*.compute — WFC_shader (patch list), WFC_shaderBitmask, WFC_shaderAC3Bitmask, WFC_shaderWaveFrontAC3
 - GPU/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom (WfcHash/WfcKey/WfcMix/WfcRange), included by every kernel
+- GPU/Shaders/WfcChoose.hlsl — ADR-006 tile choice (WfcChooseWeightedMask/List), mirror of TileTables.ChooseWeighted; kernels define WFC_WEIGHT(t) before including
 - Editor/WfcGeneratorBaseEditor.cs — inspector buttons + last-run summary for every front-end
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
@@ -31,7 +32,8 @@
 - SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement; ValidatorTests; TestProblems helper
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets (logs retries/attempts)
 - RandomTests.cs + RandomCheck.compute — RNG reference values, uniformity, bit-exact C# == HLSL cross-check
-- CorrectnessTests.cs — step 5 regression tests on synthetic tables (SyntheticProblems helper): AC4 zero-support bans, forced-tile contradiction
+- CorrectnessTests.cs — step 5 regression tests on synthetic tables (SyntheticProblems helper): AC4 zero-support bans, forced-tile contradiction; GpuChoiceTests (WfcChoose.hlsl == ChooseWeighted)
+- ChooseCheck.compute — test-only kernel evaluating WfcChoose.hlsl on host-chosen domains/draws
 
 ## Packages/com.hollowblink.procedural-wfc-3d-map-generator (published tool package, not modified)
 - Runtime/Tile3D.cs, Tileset.cs — tile/socket data model; Runtime/Essential Prefabs/SOLID, EMPTY (weight 0)
