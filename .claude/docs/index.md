@@ -11,6 +11,6 @@
 
 - [ADR-005 Zero probability = unplaceable](adr/ADR-005-zero-probability-unplaceable.md) — Superseded by ADR-006 — weight-0 tiles removed from the initial domain
 - [ADR-006 Zero weight = last resort](adr/ADR-006-zero-weight-last-resort.md) — Accepted — weight-0 tiles stay in domains; chosen only when no positive-weight option remains
-- [ADR-007 Fair list domains](adr/ADR-007-fair-list-domains.md) — Proposed — flat int[N×T] list domains + stamped support marks instead of List<int> + List.Contains
+- [ADR-007 Fair list domains](adr/ADR-007-fair-list-domains.md) — Accepted — flat int[N×T] list domains + stamped support marks instead of List<int> + List.Contains
 
 ## Reference

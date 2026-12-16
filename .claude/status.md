@@ -30,7 +30,7 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
      early stop after contradiction. Real tilesets: attempts 11-17 -> 10 per 10 seeds (no restarts).
   127/127 tests pass.
 - Step 6 (fair CPU baselines): EntropyBuckets selection (no O(N) scan), flat list domains + stamped support marks
-  (ADR-007, Proposed), set-bit/shift loops and branch-free popcount for bitmasks. List and bitmask AC3/AC4 twins still
+  (ADR-007, Accepted), set-bit/shift loops and branch-free popcount for bitmasks. List and bitmask twins (sweep, AC3, AC4) still
   return identical maps (new test). Median solve ms, Mercum 32x8x32, Editor/Mono, 5 seeds, before -> after:
   List-AC3 962 -> 58, Bitmask-AC3 68 -> 18, List-AC4 96 -> 51, Bitmask-AC4 114 -> 42, Bitmask sweep 4270 -> 4014;
   16x6x16: CPU-List 10955 -> 536. 131/131 tests pass.
@@ -41,7 +41,7 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 - Nothing.
 
 ## Next
-1. User: accept or amend ADR-007; decide the sweep-twin question (design 001 open questions).
+1. User: decide the sweep-twin question (design 001 open questions). Twins proven to give identical maps; only cost differs.
 2. Step 7: benchmark harness (`BenchmarkSuite`).
 
 ## Blockers / notes

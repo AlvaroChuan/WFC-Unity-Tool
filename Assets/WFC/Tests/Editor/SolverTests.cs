@@ -111,9 +111,11 @@ namespace WFC.Core.Tests
 
         /// <summary>
         /// List and bitmask twins with the same propagation differ only in domain representation, so for a seed they must
-        /// make the same choices and return the same map (fairness check for step 6). Sweep twins are excluded: CPU-List
-        /// rebuilds each domain from the full tile set every sweep, CPU-Bitmask intersects with the current one (legacy).
+        /// make the same choices and return the same map (fairness check for step 6). This includes the sweep twins: CPU-List
+        /// rebuilds each domain from the full tile set and CPU-Bitmask from the current one, but domains only ever shrink,
+        /// so both give the same domain after every update (the difference is cost only).
         /// </summary>
+        [TestCase("CPU-List", "CPU-Bitmask")]
         [TestCase("CPU-List-AC3", "CPU-Bitmask-AC3")]
         [TestCase("CPU-List-AC4", "CPU-Bitmask-AC4")]
         public void ListAndBitmaskTwinsReturnTheSameMap(string listName, string maskName)

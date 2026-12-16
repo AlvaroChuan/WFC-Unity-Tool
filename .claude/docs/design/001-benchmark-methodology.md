@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 - **Date:** 2026-12-07
-- **ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005 (superseded), ADR-006, ADR-007 (proposed)
+- **ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005 (superseded), ADR-006, ADR-007
 
 ## Goal
 Make every WFC variant (6 CPU, 4 GPU) measurable under one protocol, so that differences in results can be attributed to the
@@ -121,6 +121,7 @@ Values in "Experimental grid" below are defaults for the first suite, to be revi
 
 ## Open questions
 - Should Burst/Jobs CPU baselines be added later as a "best-effort CPU" reference? (Out of scope for Phase A.)
-- Sweep twins: CPU-List rebuilds each domain from the full tile set every sweep, CPU-Bitmask intersects with the
-  current domain (legacy). Align them (so list vs bitmask is the only difference), or keep and report?
+- Sweep twins: CPU-List rebuilds each domain from the full tile set every sweep, CPU-Bitmask from the current domain
+  (legacy). Results are identical (domains only shrink; tested), only cost differs. Align CPU-List (filter the current
+  domain), or keep and report?
 - Entropy: keep the option count, or also evaluate Shannon entropy with weights as a separate experiment?

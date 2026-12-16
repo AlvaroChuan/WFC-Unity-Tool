@@ -1,6 +1,6 @@
 # ADR-007: Fair list domains — flat arrays and marked support sets
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Related:** ../design/001-benchmark-methodology.md (step 6), ADR-001
 
@@ -30,5 +30,6 @@ uniform, but list vs bitmask representation must remain a real difference, since
 - List variants become defensible baselines; the remaining list-vs-bitmask gap is support building (element-wise over
   `Allowed` lists vs one OR per tile) and filtering (per element vs one AND).
 - The original containers can still be measured from tag `baseline-naive` if the thesis wants the naive numbers.
-- The sweep twins still differ semantically (CPU-List rebuilds from the full tile set every sweep, CPU-Bitmask intersects
-  with the current mask); that is legacy behaviour and is not addressed here (open question in design 001).
+- The sweep twins still differ in how they recompute a domain (CPU-List from the full tile set every sweep, CPU-Bitmask
+  from the current mask). Domains only shrink, so the results are identical (tested); only the cost differs. Not
+  addressed here (open question in design 001).
