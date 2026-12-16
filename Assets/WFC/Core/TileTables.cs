@@ -197,41 +197,76 @@ namespace WFC.Core
             tables.CeilingTile = ceilingTile == null ? -1 : IndexOfOriginal(tiles, ceilingTile, "ceiling");
 
             // Adjacency (same predicate as legacy DefineNeighbourTiles, expressed per direction).
-            tables.allowed = new int[Directions.Count][][];
+            tables.FillAllowed((a, dir, b) => Compatible(protos[a], dir, protos[b]));
+            tables.Finish();
+            return tables;
+        }
+
+        /// <summary>
+        /// Synthetic tables from an adjacency predicate (tests and hand-made problems; no assets involved).
+        /// <paramref name="allowed"/>(a, d, b): can tile b sit in the neighbour cell in direction d of tile a.
+        /// It must be symmetric: allowed(a, d, b) == allowed(b, d.Opposite(), a).
+        /// </summary>
+        public static TileTables FromAdjacency(int tileCount, Func<int, Direction, int, bool> allowed, int[] weights,
+                                               int floorTile = -1, int ceilingTile = -1)
+        {
+            if (tileCount < 1) throw new ArgumentException("Need at least one tile.", nameof(tileCount));
+            if (weights == null || weights.Length != tileCount) throw new ArgumentException("One weight per tile.", nameof(weights));
+            var tables = new TileTables { TileCount = tileCount, Tiles = new TileVariant[tileCount] };
+            for (int i = 0; i < tileCount; i++)
+                tables.Tiles[i] = new TileVariant { Index = i, Name = "T" + i, TileType = "T" + i, Weight = weights[i] };
+            tables.FloorTile = floorTile;
+            tables.CeilingTile = ceilingTile;
+            tables.FillAllowed(allowed);
+            for (int d = 0; d < Directions.Count; d++)
+                for (int a = 0; a < tileCount; a++)
+                    foreach (int b in tables.allowed[d][a])
+                        if (!tables.IsAllowed(b, ((Direction)d).Opposite(), a))
+                            throw new ArgumentException($"Adjacency not symmetric: T{a} {(Direction)d} T{b}.");
+            tables.Finish();
+            return tables;
+        }
+
+        private void FillAllowed(Func<int, Direction, int, bool> compatible)
+        {
+            int n = TileCount;
+            allowed = new int[Directions.Count][][];
             for (int d = 0; d < Directions.Count; d++)
             {
-                tables.allowed[d] = new int[n][];
-                var dir = (Direction)d;
+                allowed[d] = new int[n][];
                 for (int a = 0; a < n; a++)
                 {
                     var list = new List<int>();
                     for (int b = 0; b < n; b++)
-                        if (Compatible(protos[a], dir, protos[b])) list.Add(b);
-                    tables.allowed[d][a] = list.ToArray(); // ascending by construction
+                        if (compatible(a, (Direction)d, b)) list.Add(b);
+                    allowed[d][a] = list.ToArray(); // ascending by construction
                 }
             }
+        }
 
+        private void Finish()
+        {
+            int n = TileCount;
             if (n <= MaxMaskTiles)
             {
-                tables.masks = new ulong[Directions.Count * n];
+                masks = new ulong[Directions.Count * n];
                 for (int d = 0; d < Directions.Count; d++)
                     for (int a = 0; a < n; a++)
                     {
                         ulong m = 0;
-                        foreach (int b in tables.allowed[d][a]) m |= 1UL << b;
-                        tables.masks[d * n + a] = m;
+                        foreach (int b in allowed[d][a]) m |= 1UL << b;
+                        masks[d * n + a] = m;
                     }
             }
 
-            tables.Weights = new int[n];
+            Weights = new int[n];
             for (int i = 0; i < n; i++)
             {
-                if (tables.Tiles[i].Weight < 0)
-                    throw new ArgumentException($"Tile '{tables.Tiles[i].Name}' has a negative probability.");
-                tables.Weights[i] = tables.Tiles[i].Weight;
+                if (Tiles[i].Weight < 0)
+                    throw new ArgumentException($"Tile '{Tiles[i].Name}' has a negative probability.");
+                Weights[i] = Tiles[i].Weight;
             }
-            tables.Validate();
-            return tables;
+            Validate();
         }
 
         private static int IndexOfOriginal(IList<Tile3D> tiles, Tile3D tile, string role)

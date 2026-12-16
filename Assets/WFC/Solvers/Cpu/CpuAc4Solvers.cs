@@ -9,14 +9,17 @@ namespace WFC.Solvers.Cpu
     /// Banning a tile pushes it on a stack; popping it decrements the supports it gave to the neighbours,
     /// banning tiles whose support reaches 0. PropagationSteps = removals processed.
     ///
-    /// Kept from legacy (to be fixed in step 5, design 001):
-    ///  - CollapseTo does not check that the target tile is still possible (a forced boundary cell can take a banned tile).
-    ///  - Tiles with no allowed neighbour in a direction are not banned initially.
+    /// Step 5 fixes (design 001), both deviations from legacy:
+    ///  - Each attempt starts by banning, in every cell with a neighbour in direction d, the tiles that allow no
+    ///    neighbour in d (support 0 from the start, which legacy never banned), then propagates.
+    ///  - Collapsing to a tile that is no longer possible, or emptying any domain (collapsed cells included), is a
+    ///    contradiction; propagation stops at the first one.
     /// </summary>
     public abstract class CpuAc4SolverBase : CpuSolverBase
     {
         protected int[] enabler;
         private int[] initialEnabler;  // [t * 6 + d]
+        private bool contradiction;
         private readonly Stack<(int cell, int tile)> removals = new Stack<(int, int)>();
 
         protected override void Allocate()
@@ -40,6 +43,7 @@ namespace WFC.Solvers.Cpu
         protected override AttemptOutcome RunAttempt()
         {
             removals.Clear();
+            contradiction = false;
             ResetDomains();
             for (int c = 0; c < N; c++)
             {
@@ -47,10 +51,20 @@ namespace WFC.Solvers.Cpu
                 System.Array.Copy(initialEnabler, 0, enabler, c * TileCount * Directions.Count, initialEnabler.Length);
             }
 
+            // Tiles with no support at all on a face can't be used in a cell that has a neighbour on that face.
+            for (int c = 0; c < N; c++)
+                for (int d = 0; d < Directions.Count; d++)
+                {
+                    if (P.Neighbour(c, (Direction)d) < 0) continue;
+                    for (int t = 0; t < TileCount; t++)
+                        if (initialEnabler[t * Directions.Count + d] == 0) Ban(c, t);
+                }
+            if (!Propagate()) return AttemptOutcome.Contradiction;
+
             for (int c = 0; c < N; c++)
             {
                 int f = P.ForcedTile(c);
-                if (f >= 0) CollapseTo(c, f);
+                if (f >= 0 && !CollapseTo(c, f)) return AttemptOutcome.Contradiction;
             }
 
             while (true)
@@ -60,8 +74,8 @@ namespace WFC.Solvers.Cpu
                 if (cell < 0) return AttemptOutcome.Success;
                 if (min == 0) return AttemptOutcome.Contradiction;
 
-                CollapseTo(cell, Choose(cell));
                 Stats.Collapses++;
+                if (!CollapseTo(cell, Choose(cell))) return AttemptOutcome.Contradiction;
             }
         }
 
@@ -69,7 +83,7 @@ namespace WFC.Solvers.Cpu
         {
             if (!IsPossible(c, t)) return;
             Remove(c, t);
-            Entropy[c]--;
+            if (--Entropy[c] == 0) contradiction = true;
             removals.Push((c, t));
         }
 
@@ -79,10 +93,12 @@ namespace WFC.Solvers.Cpu
             if (--enabler[i] == 0) Ban(nb, comp);
         }
 
-        private void Propagate()
+        /// <summary>Process pending removals; false on a contradiction (an emptied domain).</summary>
+        private bool Propagate()
         {
             while (removals.Count > 0)
             {
+                if (contradiction) return false;
                 var (c, t) = removals.Pop();
                 Stats.PropagationSteps++;
                 for (int d = 0; d < Directions.Count; d++)
@@ -92,15 +108,18 @@ namespace WFC.Solvers.Cpu
                     Unsupport(nb, (Direction)d, ((Direction)d).Opposite(), t);
                 }
             }
+            return !contradiction;
         }
 
-        private void CollapseTo(int c, int tile)
+        /// <summary>Fix cell c to tile and propagate; false if the tile is no longer possible or propagation fails.</summary>
+        private bool CollapseTo(int c, int tile)
         {
+            if (!IsPossible(c, tile)) return false;
             for (int t = 0; t < TileCount; t++)
                 if (t != tile && IsPossible(c, t)) Ban(c, t);
             Collapsed[c] = true;
             Chosen[c] = tile;
-            Propagate();
+            return Propagate();
         }
     }
 

@@ -2,7 +2,7 @@
 
 ## Assets/WFC/Core (asmdef WFC.Core — shared, pure data; design 001)
 - Core/Direction.cs — Direction enum (Up=Z+,Down=Z-,Right=X+,Left=X-,Above=Y+,Below=Y-; values are table indices), Opposite/Offset
-- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask+list (ADR-006)
+- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask+list (ADR-006); FromAdjacency(...) synthetic tables for tests
 - Core/WfcRandom.cs — shared counter-based RNG (PCG hash): Hash, Key(seed, purpose), Mix(key, x), Range(r, n); mirrored by GPU/Shaders/WfcRandom.hlsl
 - Core/Solving/SolverTypes.cs — WfcProblem (dims, index convention, Neighbour, ForcedTile), SolveBudget, RunStats, WfcResult, SolveStatus, IWfcSolver
 - Core/Validation/WfcValidator.cs — validity gate: unassigned / adjacency / boundary violations → ValidationReport
@@ -31,6 +31,7 @@
 - SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement; ValidatorTests; TestProblems helper
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets (logs retries/attempts)
 - RandomTests.cs + RandomCheck.compute — RNG reference values, uniformity, bit-exact C# == HLSL cross-check
+- CorrectnessTests.cs — step 5 regression tests on synthetic tables (SyntheticProblems helper): AC4 zero-support bans, forced-tile contradiction
 
 ## Packages/com.hollowblink.procedural-wfc-3d-map-generator (published tool package, not modified)
 - Runtime/Tile3D.cs, Tileset.cs — tile/socket data model; Runtime/Essential Prefabs/SOLID, EMPTY (weight 0)

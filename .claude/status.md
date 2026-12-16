@@ -18,20 +18,23 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   - `ChooseWeighted(domain, uint r)` uses `Range` (multiply-high), so the GPU can reproduce it exactly once weights follow ADR-006.
   115/115 EditMode tests pass, incl. bit-exact C# == HLSL cross-check on RTX 4080 / D3D11.
 - In-Editor check passed (user, 2026-12-16): SampleScene CPU + GPU components work after the refactor.
-  Legacy Cell3D.cs / Cell3D.prefab / CellMat.mat deleted (no references).
-- Project upgraded to Unity 6.7 LTS (f1bc7de); HotReload added (32d49ed).
+  Legacy Cell3D.cs / Cell3D.prefab / CellMat.mat deleted (commit 734a5d8).
+- Project upgraded to Unity 6.7 LTS (6000.7.0f1, f1bc7de); HotReload added (32d49ed).
+  115/115 EditMode tests re-run on 6.7: all pass (47.8 s).
 
 ## In progress
-- Nothing. Cell3D deletion is staged, not committed.
+- Step 5, fixing in order (one commit each, tests in CorrectnessTests.cs):
+  1. AC4 initial zero-support bans + CollapseTo/emptied-domain contradiction — DONE.
 
 ## Next
-1. Re-run the EditMode suite on Unity 6.7 to confirm the upgrade changed nothing.
-2. Step 5: correctness fixes (list below), each verified by tests.
-3. Step 6: fair CPU baselines; Step 7: benchmark harness (`BenchmarkSuite`).
+1. Step 5: correctness fixes (list below), each verified by tests.
+2. Step 6: fair CPU baselines; Step 7: benchmark harness (`BenchmarkSuite`).
 
 ## Blockers / notes
-- Run tests: Unity 6.7 LTS (was 6000.0.60f1; update the Editor path) batch mode `-runTests -testPlatform EditMode -assemblyNames WFC.Core.Tests` (Editor closed);
-  revert ProjectSettings/ProjectVersion.txt afterwards (batch mode rewrites the revision hash). Full suite ≈ 46 s + startup.
+- Run tests with the Editor open, via the Pipeline CLI (`unity` on PATH, Editor server on port 7800):
+  `unity command --project-path . test run --mode editor --filter-type assembly --filter WFC.Core.Tests --async-tests true`,
+  then poll `unity command --project-path . test status --id <id> --detail failures`. Full suite ≈ 48 s.
+  Recompile after C# edits: `unity command --project-path . script recompile` + poll `script recompile_status`.
 - Known legacy bugs (step 5). Latent with current tilesets = no invalid maps, but they distort costs:
   - wavefront: no initial propagation from floor/ceiling → extra full restarts;
   - wavefront: argmin packs entropy|6-bit noise|18-bit index → tie-break not uniform (low index wins on equal noise),
@@ -39,5 +42,4 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   - wavefront: IsEnqueued duplicate race; 200-pass propagation cap;
   - patch drivers regenerate the ceiling layer (masked: tilesets only allow EMPTY above the top terrain layer);
   - GPU-Patch-List: unused option slots are 0 not -1; RestartCells writes options 0..49 regardless of tile count;
-  - AC4: CollapseTo doesn't check the target is possible; tiles without neighbours in a direction not banned at init;
   - GPU weights `max(1,p)` vs ADR-006 (CPU `ChooseWeighted` is the reference; GPU must match it exactly).
