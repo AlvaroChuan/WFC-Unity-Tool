@@ -12,7 +12,6 @@ GameObject:
   - component: {fileID: 5663341210533184823}
   - component: {fileID: 4713172366966889804}
   - component: {fileID: 6196507211010874639}
-  - component: {fileID: 929590465659210470}
   m_Layer: 0
   m_Name: Iron
   m_TagString: Material
@@ -63,6 +62,8 @@ MeshRenderer:
   m_RayTracingAccelStructBuildFlagsOverride: 0
   m_RayTracingAccelStructBuildFlags: 1
   m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -84,9 +85,11 @@ MeshRenderer:
   m_AutoUVMaxDistance: 0.5
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 0
   m_SortingLayer: 0
   m_SortingOrder: 0
+  m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
 --- !u!64 &6196507211010874639
 MeshCollider:
@@ -110,18 +113,3 @@ MeshCollider:
   m_Convex: 1
   m_CookingOptions: 30
   m_Mesh: {fileID: -2027792483851093499, guid: 3e517b54232d37c47adeca4795715360, type: 3}
---- !u!114 &929590465659210470
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1257543924361954937}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5ecbd0ce3ec50a74ba3e4a15a7ff1023, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  materialTier: 1
-  materialName: Iron
-  drillTime: 3
