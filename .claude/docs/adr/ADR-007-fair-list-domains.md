@@ -32,4 +32,4 @@ uniform, but list vs bitmask representation must remain a real difference, since
 - The original containers can still be measured from tag `baseline-naive` if the thesis wants the naive numbers.
 - The sweep twins still differ in how they recompute a domain (CPU-List from the full tile set every sweep, CPU-Bitmask
   from the current mask). Domains only shrink, so the results are identical (tested); only the cost differs. Not
-  addressed here (open question in design 001).
+  addressed here; see ADR-008.

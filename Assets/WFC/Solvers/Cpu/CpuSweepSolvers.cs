@@ -4,10 +4,11 @@ namespace WFC.Solvers.Cpu
 {
     /// <summary>
     /// Port of legacy WaveFunction3D (list domains, one full-grid sweep per collapse).
-    /// Each sweep visits every uncollapsed cell in index order and recomputes its domain from the full tile set,
-    /// intersected with the support of each neighbour's current domain. One sweep per collapse; no fixpoint.
-    /// PropagationSteps = cell evaluations.
-    /// Step 6 (ADR-007): flat list domains and marked support sets, no allocation in the loop; same semantics.
+    /// Each sweep visits every uncollapsed cell in index order and intersects its current domain with the support of each
+    /// neighbour's current domain. One sweep per collapse; no fixpoint. PropagationSteps = cell evaluations.
+    /// Step 6 (ADR-007): flat list domains and marked support sets, no allocation in the loop.
+    /// ADR-008: filters the current domain, as CPU-Bitmask does (legacy restarted from the full tile set every sweep;
+    /// domains only shrink, so the result is identical and only the cost changes).
     /// </summary>
     public sealed class CpuListSolver : CpuSolverBase
     {
@@ -58,8 +59,8 @@ namespace WFC.Solvers.Cpu
             if (Collapsed[c]) return;
             Stats.PropagationSteps++;
 
-            int count = TileCount; // legacy: restart from the full set every sweep
-            for (int t = 0; t < TileCount; t++) options[t] = t;
+            int count = dom.Len[c]; // ADR-008: start from the current domain
+            dom.CopyTo(c, options);
             for (int d = 0; d < Directions.Count; d++)
             {
                 int n = P.Neighbour(c, (Direction)d);
@@ -67,6 +68,7 @@ namespace WFC.Solvers.Cpu
                 marks.MarkSupport(T, dom, n, ((Direction)d).Opposite());
                 count = marks.Filter(options, count);
             }
+            if (count == dom.Len[c]) return;
             dom.Set(c, options, count);
             SetEntropy(c, count);
         }

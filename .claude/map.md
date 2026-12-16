@@ -12,7 +12,7 @@
 ## Assets/WFC/Solvers (asmdef WFC.Solvers — the 10 variants as pure-data IWfcSolver)
 - Solvers/Cpu/CpuSolverBase.cs — attempt loop (full restart), budget, timing, WfcRandom draws (TileDraw), selection via EntropyBuckets (ADR-004); SetEntropy/MarkCollapsed
 - Solvers/Cpu/EntropyBuckets.cs — bucketed permutation array: O(T) min, O(|Δ|) update, uniform k-th pick (step 6)
-- Solvers/Cpu/CpuSweepSolvers.cs — CPU-List, CPU-Bitmask (one full sweep per collapse); BitmaskTables, ListDomains + SupportMarks (ADR-007)
+- Solvers/Cpu/CpuSweepSolvers.cs — CPU-List, CPU-Bitmask (one full sweep per collapse, both filter the current domain, ADR-008); BitmaskTables, ListDomains + SupportMarks (ADR-007)
 - Solvers/Cpu/CpuAc3Solvers.cs — CPU-List-AC3, CPU-Bitmask-AC3 (queue propagation)
 - Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing

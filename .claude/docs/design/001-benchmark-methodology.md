@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 - **Date:** 2026-12-07
-- **ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005 (superseded), ADR-006, ADR-007
+- **ADRs:** ADR-001, ADR-002, ADR-003, ADR-004, ADR-005 (superseded), ADR-006, ADR-007, ADR-008
 
 ## Goal
 Make every WFC variant (6 CPU, 4 GPU) measurable under one protocol, so that differences in results can be attributed to the
@@ -116,12 +116,10 @@ Values in "Experimental grid" below are defaults for the first suite, to be revi
 4. Shared counter-based RNG (PCG hash keyed by seed, step, cell), C# and HLSL, with a cross-check test. — Done
 5. Correctness fixes, one variant at a time, each verified by the validator. — Done
 6. Fair CPU baselines: O(1)/O(log N) min-entropy selection, flat arrays, no GameObjects in the loop. — Done
-   (`EntropyBuckets`: O(T) min, O(|Δentropy|) update; flat list domains and marked support sets, ADR-007).
+   (`EntropyBuckets`: O(T) min, O(|Δentropy|) update; flat list domains and marked support sets, ADR-007; CPU-List
+   sweep filters the current domain, ADR-008).
 7. Benchmark harness: `BenchmarkSuite` asset + solver registry + runner scene + raw CSV writer + environment capture.
 
 ## Open questions
 - Should Burst/Jobs CPU baselines be added later as a "best-effort CPU" reference? (Out of scope for Phase A.)
-- Sweep twins: CPU-List rebuilds each domain from the full tile set every sweep, CPU-Bitmask from the current domain
-  (legacy). Results are identical (domains only shrink; tested), only cost differs. Align CPU-List (filter the current
-  domain), or keep and report?
 - Entropy: keep the option count, or also evaluate Shannon entropy with weights as a separate experiment?
