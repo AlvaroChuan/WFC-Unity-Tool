@@ -73,3 +73,6 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# WFC benchmark: commit info baked into player builds (BuildInfoHook)
+/Assets/WFC/Benchmark/Resources/WfcBuildInfo.txt*

@@ -15,3 +15,4 @@
 - [ADR-008 CPU-List sweep filters the current domain](adr/ADR-008-list-sweep-filters-current-domain.md) — Accepted — like CPU-Bitmask; identical results, only cost changes
 
 ## Reference
+- [Benchmark runbook](reference/benchmark-runbook.md) — configure suites, run in Editor / IL2CPP player, output files, offline aggregation

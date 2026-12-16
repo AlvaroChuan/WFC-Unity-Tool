@@ -94,7 +94,7 @@ Values in "Experimental grid" below are defaults for the first suite, to be revi
 ## Environment (ADR-002)
 - Official numbers: standalone **Release** build, IL2CPP scripting backend, fixed graphics API (D3D11 or D3D12,
   recorded), V-Sync off, no other GPU workload. Development and debugging happen in the Editor.
-- Recorded per experiment: CPU model, GPU model, driver version, OS build, Unity version (currently 6000.0.60f1),
+- Recorded per experiment: CPU model, GPU model, driver version, OS build, Unity version (currently 6000.7.0f1),
   graphics API, scripting backend, power plan, git commit hash.
 
 ## Experimental grid (initial proposal, to be fixed before Phase A ends)
@@ -118,7 +118,9 @@ Values in "Experimental grid" below are defaults for the first suite, to be revi
 6. Fair CPU baselines: O(1)/O(log N) min-entropy selection, flat arrays, no GameObjects in the loop. — Done
    (`EntropyBuckets`: O(T) min, O(|Δentropy|) update; flat list domains and marked support sets, ADR-007; CPU-List
    sweep filters the current domain, ADR-008).
-7. Benchmark harness: `BenchmarkSuite` asset + solver registry + runner scene + raw CSV writer + environment capture.
+7. Benchmark harness: `BenchmarkSuite` asset + solver registry + runner scene + raw CSV writer + environment capture. — Done
+   (`Assets/WFC/Benchmark`, offline `Tools/benchmark/aggregate.py`; see reference/benchmark-runbook.md). Memory metric:
+   managed heap delta around each solve (after a forced GC), not a true peak.
 
 ## Open questions
 - Should Burst/Jobs CPU baselines be added later as a "best-effort CPU" reference? (Out of scope for Phase A.)

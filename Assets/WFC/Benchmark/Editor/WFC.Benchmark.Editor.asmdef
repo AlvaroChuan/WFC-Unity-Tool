@@ -1,0 +1,21 @@
+{
+    "name": "WFC.Benchmark.Editor",
+    "rootNamespace": "WFC.Benchmark.Editor",
+    "references": [
+        "WFC.Core",
+        "WFC.Solvers",
+        "WFC.Benchmark",
+        "hollowblink.procedural-wfc-3d-map-generator.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,19 @@
+{
+    "name": "WFC.Benchmark",
+    "rootNamespace": "WFC.Benchmark",
+    "references": [
+        "WFC.Core",
+        "WFC.Solvers",
+        "hollowblink.procedural-wfc-3d-map-generator.Runtime",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

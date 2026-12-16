@@ -35,6 +35,10 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   List-AC3 962 -> 58, Bitmask-AC3 68 -> 18, List-AC4 96 -> 51, Bitmask-AC4 114 -> 42, Bitmask sweep 4270 -> 4014;
   16x6x16: CPU-List 10955 -> 536. ADR-008: CPU-List sweep filters the current domain (identical maps; 536 -> 533 ms).
   132/132 tests pass.
+- Step 7 (benchmark harness): Assets/WFC/Benchmark (suite asset, registry, engine, writers, environment, runner
+  scene, suite inspector with Editor run, build-info hook), Tools/benchmark/aggregate.py, runbook in
+  docs/reference/benchmark-runbook.md. Verified: BenchmarkTests (5), runner scene in Play Mode (40 runs, cancel,
+  files OK), aggregate.py on that output. 137/137 tests pass.
 - Project upgraded to Unity 6.7 LTS (6000.7.0f1, f1bc7de); HotReload added (32d49ed).
   115/115 EditMode tests re-run on 6.7: all pass (47.8 s).
 
@@ -42,7 +46,9 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 - Nothing.
 
 ## Next
-1. Step 7: benchmark harness (`BenchmarkSuite`).
+1. User: review DesignProposalSuite (grid, seeds, budget, which variants at which sizes) before real runs.
+2. First IL2CPP Release player build of BenchmarkRunner.unity + QuickSuite run (not done yet; untested in a player).
+3. Phase A wrap-up: fix the experimental grid in design 001, then Phase B (GPU optimisation).
 
 ## Blockers / notes
 - Run tests with the Editor open, via the Pipeline CLI (`unity` on PATH, Editor server on port 7800):

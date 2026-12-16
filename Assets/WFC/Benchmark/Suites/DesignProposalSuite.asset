@@ -1,0 +1,69 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b8adfef097cf8a842ad5716bdf4e38ec, type: 3}
+  m_Name: DesignProposalSuite
+  m_EditorClassIdentifier: WFC.Benchmark::WFC.Benchmark.BenchmarkSuite
+  tilesets:
+  - tileset: {fileID: 11400000, guid: 98efc17290045ef4f968f5085f9bdecc, type: 2}
+    floorTile: SOLID
+    ceilingTile: EMPTY
+    enabled: 1
+  - tileset: {fileID: 11400000, guid: 6fe144c7dd9ac9147ba15eaea7d3c8c4, type: 2}
+    floorTile: SOLID
+    ceilingTile: EMPTY
+    enabled: 1
+  gridSizes:
+  - {x: 16, y: 8, z: 16}
+  - {x: 32, y: 8, z: 32}
+  - {x: 64, y: 8, z: 64}
+  - {x: 128, y: 8, z: 128}
+  - {x: 256, y: 8, z: 256}
+  - {x: 64, y: 4, z: 64}
+  - {x: 64, y: 16, z: 64}
+  - {x: 64, y: 32, z: 64}
+  variants:
+  - name: CPU-List
+    enabled: 1
+  - name: CPU-Bitmask
+    enabled: 1
+  - name: CPU-List-AC3
+    enabled: 1
+  - name: CPU-Bitmask-AC3
+    enabled: 1
+  - name: CPU-List-AC4
+    enabled: 1
+  - name: CPU-Bitmask-AC4
+    enabled: 1
+  - name: GPU-Patch-List
+    enabled: 1
+  - name: GPU-Patch-Bitmask
+    enabled: 1
+  - name: GPU-Patch-AC3-Bitmask
+    enabled: 1
+  - name: GPU-Wavefront-AC3
+    enabled: 1
+  shaders:
+    patchList: {fileID: 7200000, guid: 2c41e12bb02a8b645ac70ea28e7d521d, type: 3}
+    patchBitmask: {fileID: 7200000, guid: eb2feed8528e7514abc6031937ce2f96, type: 3}
+    patchAc3Bitmask: {fileID: 7200000, guid: 3d5a94efbef2bb54a8277e0b68ce5fe9, type: 3}
+    wavefront: {fileID: 7200000, guid: ca4a13e06f966ba498c348af81ff5e91, type: 3}
+  seedCount: 30
+  firstSeed: 1
+  explicitSeeds: 
+  warmupRuns: 3
+  maxSeconds: 120
+  maxAttempts: 1000
+  outputFolder: BenchmarkResults
+  writeTileCounts: 1
+  machineLabel: 
+  powerPlan: 
+  notes: 'Initial experimental grid of design 001 (X=Z in 16..256 at Y=8; Y in 4..32 at X=Z=64). To be reviewed before the real runs: the sweep variants are O(N^2) and will mostly hit the 120 s budget at large sizes.'

@@ -4,6 +4,8 @@
     "references": [
         "WFC.Core",
         "WFC.Solvers",
+        "WFC.Benchmark",
+        "WFC.Benchmark.Editor",
         "hollowblink.procedural-wfc-3d-map-generator.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
