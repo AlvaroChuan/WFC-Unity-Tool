@@ -52,6 +52,11 @@ namespace WFC.Benchmark
         public float maxSeconds = 120f;
         public int maxAttempts = 1000;
 
+        [Header("Early stop (ADR-009)")]
+        [Tooltip("After this many consecutive BudgetExhausted runs of one configuration (warm-ups included), its remaining " +
+                 "runs are not executed and are written with status Skipped. 0 = off.")]
+        public int stopAfterBudgetHits = 3;
+
         [Header("Output")]
         [Tooltip("Relative paths: project root in the Editor, the executable's folder in a player.")]
         public string outputFolder = "BenchmarkResults";

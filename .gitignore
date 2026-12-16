@@ -76,3 +76,6 @@ crashlytics-build.properties
 
 # WFC benchmark: commit info baked into player builds (BuildInfoHook)
 /Assets/WFC/Benchmark/Resources/WfcBuildInfo.txt*
+
+# WFC benchmark: raw results of Editor runs (copy official results elsewhere)
+/BenchmarkResults/

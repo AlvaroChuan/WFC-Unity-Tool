@@ -39,6 +39,16 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   scene, suite inspector with Editor run, build-info hook), Tools/benchmark/aggregate.py, runbook in
   docs/reference/benchmark-runbook.md. Verified: BenchmarkTests (5), runner scene in Play Mode (40 runs, cancel,
   files OK), aggregate.py on that output. 137/137 tests pass.
+- Early stop (ADR-009, uncommitted): `stopAfterBudgetHits` (default 3, 0 = off); k consecutive BudgetExhausted runs
+  skip the rest of a configuration, written as `Skipped` (unsuccessful, own column in summary.csv / aggregate.py).
+  Set to 3 in both suites. Cuts DesignProposalSuite from ≈ 24 h to ≈ 4–5 h (estimate). 138/138 tests pass.
+- WFC Lab window + one-click player build (uncommitted; runbook section 2). Lab verified from CLI: Mercum 16x8x16,
+  3 seeds, CPU-Bitmask-AC3 / CPU-List-AC4 / GPU-Wavefront-AC3 all valid, maps side by side, DontSave flags.
+  `/BenchmarkResults/` added to .gitignore. DesignProposalSuite kept as is (256x8x256 and 30 seeds confirmed by user).
+  Lab layout fixed for resizing (tables scroll horizontally on their own; variant columns adapt to width).
+- Player build works: package guard `#if UNITY_EDITOR` (WaveFunction3DGPUChunks.cs:443, user-approved); IL2CPP Release
+  build 7 min; QuickSuite ran fully in the exe (240 runs, D3D11, RTX 3080, early stop active, files OK) ->
+  Builds/BenchmarkRunner/BenchmarkResults/QuickSuite_20261216_151143.
 - Project upgraded to Unity 6.7 LTS (6000.7.0f1, f1bc7de); HotReload added (32d49ed).
   115/115 EditMode tests re-run on 6.7: all pass (47.8 s).
 
@@ -46,11 +56,21 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 - Nothing.
 
 ## Next
-1. User: review DesignProposalSuite (grid, seeds, budget, which variants at which sizes) before real runs.
-2. First IL2CPP Release player build of BenchmarkRunner.unity + QuickSuite run (not done yet; untested in a player).
-3. Phase A wrap-up: fix the experimental grid in design 001, then Phase B (GPU optimisation).
+0. User observation (2026-12-16): timings changed a lot vs before the recent work: AC3 now faster than AC4 (unexpected)
+   and GPU-Wavefront-AC3, formerly faster than AC4, is now much slower. Dig into this first. Leads to check (not yet
+   verified): step 6 changed CPU costs (Bitmask-AC3 68->18 ms vs Bitmask-AC4 114->42 ms at Mercum 32x8x32), so the
+   AC3/AC4 ordering may come from step 6, not the harness; Wavefront step-5 fixes (initial propagation, two-pass argmin,
+   generation-stamp queues, no pass cap) add GPU work and readbacks: 16x8x16 run = 15,042 dispatches, 4,913 host syncs.
+   Compare per-variant timings at commits before step 5 / step 6 (`baseline-naive`, 63c99d4, 64569ba, 4c482cb) with
+   the Lab on the same problem/seed, and separate setup/solve/readback.
+1. Investigate GPU-Patch scaling: all 3 patch variants fail at 32x8x32 (layer 1 exhausts 1000 local retries; Editor too).
+   GPU-Patch-Bitmask Mercum seed 1: 16->6 retries, 20->19, 24->8, 28->265, 32->1000 (fail). Whole-layer retry => success
+   probability falls ~exponentially with layer area. Decide: native behaviour (ADR-003, report as is) or bug /
+   ADR-006 side effect (compare with tag baseline-naive). Blocks a meaningful DesignProposalSuite run for patch variants.
+2. Real DesignProposalSuite run from the player; Phase A wrap-up (fix grid in design 001), then Phase B.
 
 ## Blockers / notes
+- User does not want devlogs for this project: don't ask.
 - Run tests with the Editor open, via the Pipeline CLI (`unity` on PATH, Editor server on port 7800):
   `unity command --project-path . test run --mode editor --filter-type assembly --filter WFC.Core.Tests --async-tests true`,
   then poll `unity command --project-path . test status --id <id> --detail failures`. Full suite ≈ 48 s.

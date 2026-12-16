@@ -62,6 +62,7 @@ MonoBehaviour:
   warmupRuns: 3
   maxSeconds: 120
   maxAttempts: 1000
+  stopAfterBudgetHits: 3
   outputFolder: BenchmarkResults
   writeTileCounts: 1
   machineLabel: 

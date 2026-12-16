@@ -38,13 +38,19 @@ namespace WFC.Benchmark.Editor
                 if (GUILayout.Button("Run in Editor (development numbers)")) StartEditorRun(suite);
         }
 
-        public static void AssignDefaultShaders(BenchmarkSuite suite)
+        public static void AssignDefaultShaders(BenchmarkSuite suite) => suite.shaders = DefaultShaders();
+
+        public static GpuShaders DefaultShaders() => new GpuShaders
         {
-            suite.shaders.patchList = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shader.compute");
-            suite.shaders.patchBitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderBitmask.compute");
-            suite.shaders.patchAc3Bitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderAC3Bitmask.compute");
-            suite.shaders.wavefront = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderWaveFrontAC3.compute");
-        }
+            patchList = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shader.compute"),
+            patchBitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderBitmask.compute"),
+            patchAc3Bitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderAC3Bitmask.compute"),
+            wavefront = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderWaveFrontAC3.compute"),
+        };
+
+        /// <summary>Output folder of the last finished or cancelled Editor run (null before the first one).</summary>
+        public static string LastOutputDirectory { get; private set; }
+        public static bool IsRunning => editorRun != null;
 
         /// <summary>Steps the run from EditorApplication.update, one solver call per update, with a cancelable progress bar.</summary>
         public static void StartEditorRun(BenchmarkSuite suite)
@@ -70,7 +76,7 @@ namespace WFC.Benchmark.Editor
             EditorApplication.update -= StepEditorRun;
             EditorUtility.ClearProgressBar();
             Debug.Log($"[Benchmark] {(editorRun.Cancelled ? "Cancelled" : "Done")}: {editorRun.OutputDirectory}");
-            EditorUtility.RevealInFinder(editorRun.OutputDirectory);
+            LastOutputDirectory = editorRun.OutputDirectory;
             editorRun = null;
             editorSteps = null;
         }

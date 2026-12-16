@@ -27,6 +27,7 @@ namespace WFC.Benchmark
         public uint[] warmupSeeds;
         public float maxSeconds;
         public int maxAttempts;
+        public int stopAfterBudgetHits;
 
         // Free text (from the suite)
         public string machineLabel;
@@ -67,6 +68,7 @@ namespace WFC.Benchmark
                 warmupSeeds = suite.WarmupSeeds(),
                 maxSeconds = suite.maxSeconds,
                 maxAttempts = suite.maxAttempts,
+                stopAfterBudgetHits = suite.stopAfterBudgetHits,
                 machineLabel = suite.machineLabel,
                 powerPlan = suite.powerPlan,
                 notes = suite.notes,

@@ -7,9 +7,9 @@ Usage:
 
 Reads runs.csv (+ tiles.csv and tile_counts.csv when present) of each folder, drops warm-up and Unsupported rows, and
 writes one row per configuration (tileset, X, Y, Z, variant) with:
-    runs, success_rate, first_attempt_rate,
+    runs, skipped (ADR-009 early stop; counted as unsuccessful), success_rate, first_attempt_rate,
     median / q1 / q3 / 95 % bootstrap CI of the median of total_ms over successful runs,
-    median attempts, local retries and contradictions,
+    median attempts, local retries and contradictions over executed (non-skipped) runs,
     JSD between the observed tile distribution and the normalised tile weights (floor/ceiling tiles excluded).
 Only the Python standard library is used.
 """
@@ -91,7 +91,7 @@ def main():
                 if key is not None:
                     counts[key][int(c["tile"])] += int(c["count"])
 
-    columns = ["tileset", "x", "y", "z", "cells", "variant", "runs", "success_rate", "first_attempt_rate",
+    columns = ["tileset", "x", "y", "z", "cells", "variant", "runs", "skipped", "success_rate", "first_attempt_rate",
                "median_total_ms", "q1_total_ms", "q3_total_ms", "ci95_low_ms", "ci95_high_ms",
                "median_attempts", "median_local_retries", "median_contradictions", "tile_jsd_bits"]
     with open(args.output, "w", newline="", encoding="utf-8") as f:
@@ -110,10 +110,12 @@ def main():
                 tw, to = sum(wt.values()), sum(obs.values())
                 jsd = jensen_shannon({t: c / to for t, c in obs.items()}, {t: v / tw for t, v in wt.items()})
 
-            def med(col):
-                return statistics.median(float(r[col]) for r in rows)
+            executed = [r for r in rows if r["status"] != "Skipped"]
 
-            w.writerow([*key[:4], key[1] * key[2] * key[3], key[4], n,
+            def med(col):
+                return statistics.median(float(r[col]) for r in executed) if executed else ""
+
+            w.writerow([*key[:4], key[1] * key[2] * key[3], key[4], n, n - len(executed),
                         sum(r["success"] == "1" for r in rows) / n,
                         sum(r["first_attempt_success"] == "1" for r in rows) / n,
                         quantile(ok, 0.5) if ok else "", quantile(ok, 0.25) if ok else "", quantile(ok, 0.75) if ok else "",

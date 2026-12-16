@@ -13,6 +13,7 @@
 - [ADR-006 Zero weight = last resort](adr/ADR-006-zero-weight-last-resort.md) — Accepted — weight-0 tiles stay in domains; chosen only when no positive-weight option remains
 - [ADR-007 Fair list domains](adr/ADR-007-fair-list-domains.md) — Accepted — flat int[N×T] list domains + stamped support marks instead of List<int> + List.Contains
 - [ADR-008 CPU-List sweep filters the current domain](adr/ADR-008-list-sweep-filters-current-domain.md) — Accepted — like CPU-Bitmask; identical results, only cost changes
+- [ADR-009 Early stop after consecutive budget hits](adr/ADR-009-early-stop-on-budget-hits.md) — Accepted — k consecutive BudgetExhausted runs skip the rest of a configuration (written as Skipped)
 
 ## Reference
 - [Benchmark runbook](reference/benchmark-runbook.md) — configure suites, run in Editor / IL2CPP player, output files, offline aggregation

@@ -18,6 +18,9 @@ namespace WFC.Benchmark
     /// </summary>
     public sealed class BenchmarkRun
     {
+        /// <summary>Status of a run not executed because of the early-stop rule (ADR-009).</summary>
+        public const string SkippedStatus = "Skipped";
+
         public BenchmarkSuite Suite { get; }
         public string ExperimentId { get; }
         public string OutputDirectory { get; }
@@ -62,6 +65,7 @@ namespace WFC.Benchmark
             foreach (string v in suite.EnabledVariants())
                 if (SolverRegistry.Find(v) == null) errors.Add($"Unknown variant '{v}'.");
             if (suite.Seeds().Length == 0) errors.Add("No seeds.");
+            if (suite.stopAfterBudgetHits < 0) errors.Add("stopAfterBudgetHits must be >= 0 (0 = off).");
             foreach (var t in suite.EnabledTilesets())
             {
                 if (FindTile(t.tileset, t.floorTile) == null && !string.IsNullOrEmpty(t.floorTile))
@@ -72,7 +76,8 @@ namespace WFC.Benchmark
             return errors;
         }
 
-        private static Tile3D FindTile(Tileset ts, string name) =>
+        /// <summary>Tile of the tileset whose prefab is named <paramref name="name"/>; null if empty or absent.</summary>
+        public static Tile3D FindTile(Tileset ts, string name) =>
             string.IsNullOrEmpty(name) ? null : ts.tiles.FirstOrDefault(t => t != null && t.gameObject.name == name);
 
         /// <summary>Run everything synchronously (tests, batch mode).</summary>
@@ -129,6 +134,9 @@ namespace WFC.Benchmark
                                     continue;
                                 }
 
+                                // ADR-009: k consecutive budget hits (warm-ups included) skip the configuration's remaining runs.
+                                int budgetHits = 0;
+                                string skipReason = null;
                                 for (int pass = 0; pass < 2; pass++)
                                 {
                                     bool warm = pass == 0;
@@ -136,11 +144,22 @@ namespace WFC.Benchmark
                                     for (int i = 0; i < list.Length; i++)
                                     {
                                         if (Cancelled) break;
-                                        Current = $"{variant} {ts.tileset.name} {problem} {(warm ? "warm-up" : "seed")} {list[i]}";
                                         RunRecord r = Clone(template, runId++, warm, i, list[i]);
+                                        if (skipReason != null)
+                                        {
+                                            r.Status = SkippedStatus;
+                                            r.Message = skipReason;
+                                            writer.WriteRun(r, null, tables.TileCount);
+                                            CompletedRuns++;
+                                            continue; // no solver call, so no step
+                                        }
+                                        Current = $"{variant} {ts.tileset.name} {problem} {(warm ? "warm-up" : "seed")} {list[i]}";
                                         int[] tileIds = Measure(ref solver, entry, problem, list[i], r);
                                         writer.WriteRun(r, tileIds, tables.TileCount);
                                         CompletedRuns++;
+                                        budgetHits = r.Status == nameof(SolveStatus.BudgetExhausted) ? budgetHits + 1 : 0;
+                                        if (Suite.stopAfterBudgetHits > 0 && budgetHits >= Suite.stopAfterBudgetHits)
+                                            skipReason = $"early stop: {budgetHits} consecutive budget hits";
                                         yield return Current;
                                     }
                                 }

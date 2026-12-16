@@ -4,14 +4,23 @@ How to configure, run and aggregate a WFC benchmark (design 001 step 7, ADR-002)
 
 ## 1. Configure a suite
 - Suites are `BenchmarkSuite` assets (Create > WFC > Benchmark Suite). Shipped: `Assets/WFC/Benchmark/Suites/QuickSuite`
-  (smoke test, ~240 runs) and `DesignProposalSuite` (design 001 grid, 30 seeds; review before use: the sweep variants
-  are O(N²) and will mostly hit the budget at large sizes).
+  (smoke test, ~240 runs) and `DesignProposalSuite` (design 001 grid, 30 seeds; reviewed 2026-12-16, early stop
+  ADR-009 bounds the O(N²) sweep variants).
 - Fields: tilesets (+ floor/ceiling tile names, default SOLID/EMPTY), grid sizes, variants (names from
   `SolverRegistry`; "Sync variants" adds new ones), GPU shaders ("Assign default shaders"), seeds (count + first, or an
   explicit list), warm-up runs, budget per run, output folder, free-text environment fields.
 - The inspector shows the run count and configuration errors.
 
 ## 2. Run
+- **See it (Editor): Window > WFC > Lab.** Choose tileset, size, seed, runs per variant and variants; "Generate" solves
+  each variant on the same seeds (optional untimed warm-up), validates, and lays the maps out side by side in the Scene
+  view with name + median ms labels (maps are never saved with the scene; "Max cells shown" caps instantiation). The
+  table shows status, successes, median/min/max ms and the first seed's stats; "Frame" focuses a map. The suite section
+  runs a suite in the Editor and shows its summary.csv (or any results folder).
+- **Build the player:** select a suite asset, then Window > WFC > Build Benchmark Player (IL2CPP Release). It assigns the
+  suite to the runner scene, builds `Builds/BenchmarkRunner/WfcBenchmark.exe` (Win64, IL2CPP, Release, runner scene
+  only) and restores the project's scripting backend. Batch: `-executeMethod
+  WFC.Benchmark.Editor.BenchmarkPlayerBuild.BuildFromCommandLine -suite <name>`.
 - **Development numbers (Editor):** suite inspector > "Run in Editor". Cancelable progress bar; output under
   `<project>/BenchmarkResults/<suite>_<timestamp>/`. Not for the thesis (Mono, Editor overhead).
 - **Official numbers (ADR-002):** build `Assets/WFC/Benchmark/BenchmarkRunner.unity` as the only scene, Windows
@@ -30,9 +39,11 @@ How to configure, run and aggregate a WFC benchmark (design 001 step 7, ADR-002)
 | `summary.csv` | convenience only: success / first-attempt rates, median and quartiles of total_ms |
 
 Rules: warm-up rows have `warmup = 1` and must be dropped; `success = 1` means solver Success **and** validator OK;
-`Unsupported` rows have no seed. `prep_ms` is shared preprocessing and is not part of `total_ms`.
+`Unsupported` rows have no seed. `Skipped` rows (ADR-009 early stop: `stopAfterBudgetHits` consecutive
+`BudgetExhausted` runs, default 3, 0 = off) were not executed and count as unsuccessful. `prep_ms` is shared
+preprocessing and is not part of `total_ms`.
 
 ## 4. Aggregate (offline)
 `python Tools/benchmark/aggregate.py BenchmarkResults/<experiment> [...] -o aggregate.csv`
-→ per configuration: success and first-attempt rates, median / IQR / 95 % bootstrap CI of total_ms, median
+→ per configuration: run and skipped counts, success and first-attempt rates, median / IQR / 95 % bootstrap CI of total_ms, median
 attempts / retries / contradictions, Jensen–Shannon divergence of tile frequencies vs weights. Standard library only.

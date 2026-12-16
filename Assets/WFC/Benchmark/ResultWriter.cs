@@ -115,17 +115,18 @@ namespace WFC.Benchmark
 
         /// <summary>
         /// Convenience only (design 001): per configuration, success rate, first-attempt rate and median / quartiles of
-        /// total_ms over successful runs. The raw runs.csv stays the source for every statistic.
+        /// total_ms over successful runs. Skipped runs (ADR-009) count as unsuccessful and are also counted apart.
+        /// The raw runs.csv stays the source for every statistic.
         /// </summary>
         public void WriteSummary()
         {
-            var sb = new StringBuilder("tileset,x,y,z,variant,runs,success_rate,first_attempt_rate,median_total_ms,q1_total_ms,q3_total_ms\n");
+            var sb = new StringBuilder("tileset,x,y,z,variant,runs,skipped,success_rate,first_attempt_rate,median_total_ms,q1_total_ms,q3_total_ms\n");
             foreach (var g in measured.GroupBy(r => (r.Tileset, r.Size, r.Variant)))
             {
                 var ok = g.Where(r => r.Success).Select(r => r.Stats.TotalMs).OrderBy(x => x).ToArray();
                 int n = g.Count();
                 sb.AppendLine(string.Join(",", Csv(g.Key.Tileset), I(g.Key.Size.x), I(g.Key.Size.y), I(g.Key.Size.z), Csv(g.Key.Variant),
-                    I(n), D((double)ok.Length / n), D((double)g.Count(r => r.FirstAttemptSuccess) / n),
+                    I(n), I(g.Count(r => r.Status == BenchmarkRun.SkippedStatus)), D((double)ok.Length / n), D((double)g.Count(r => r.FirstAttemptSuccess) / n),
                     ok.Length > 0 ? D(Quantile(ok, 0.5)) : "", ok.Length > 0 ? D(Quantile(ok, 0.25)) : "", ok.Length > 0 ? D(Quantile(ok, 0.75)) : ""));
             }
             File.WriteAllText(Path.Combine(Directory, "summary.csv"), sb.ToString(), new UTF8Encoding(false));

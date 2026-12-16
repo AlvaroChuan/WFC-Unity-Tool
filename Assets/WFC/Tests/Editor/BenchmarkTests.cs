@@ -144,6 +144,38 @@ namespace WFC.Core.Tests
         }
 
         [Test]
+        public void EarlyStopSkipsRemainingRunsAfterConsecutiveBudgetHits()
+        {
+            // ADR-009: a budget no solve can meet -> warm-up + 2 seeds hit it, the third seed is written as Skipped.
+            suite.variants = new List<BenchmarkSuite.VariantEntry> { new BenchmarkSuite.VariantEntry { name = "CPU-List" } };
+            suite.gridSizes = new List<Vector3Int> { new Vector3Int(16, 4, 16) };
+            suite.maxSeconds = 1e-6f;
+            suite.stopAfterBudgetHits = 3;
+            var run = new BenchmarkRun(suite, root);
+            int steps = 0;
+            var e = run.Steps();
+            while (e.MoveNext()) steps++;
+            Assert.AreEqual(3, steps, "one step per solver call; skipped runs are not steps");
+            Assert.AreEqual(run.TotalRuns, run.CompletedRuns);
+
+            var runs = ReadCsv(Path.Combine(run.OutputDirectory, "runs.csv"));
+            CollectionAssert.AreEqual(new[] { "BudgetExhausted", "BudgetExhausted", "BudgetExhausted", BenchmarkRun.SkippedStatus },
+                runs.Select(r => r["status"]));
+            Assert.AreEqual("3", runs[3]["seed"]);
+            Assert.AreEqual("0", runs[3]["attempts"]);
+            var summary = ReadCsv(Path.Combine(run.OutputDirectory, "summary.csv")).Single();
+            Assert.AreEqual("1", summary["skipped"]);
+            Assert.AreEqual("0", summary["success_rate"]);
+            Assert.AreEqual(3, JsonUtility.FromJson<EnvironmentInfo>(File.ReadAllText(Path.Combine(run.OutputDirectory, "environment.json"))).stopAfterBudgetHits);
+
+            // 0 = off: every run executes.
+            suite.stopAfterBudgetHits = 0;
+            var all = new BenchmarkRun(suite, Path.Combine(root, "off"));
+            all.RunToEnd();
+            Assert.IsTrue(ReadCsv(Path.Combine(all.OutputDirectory, "runs.csv")).All(r => r["status"] == "BudgetExhausted"));
+        }
+
+        [Test]
         public void CheckReportsConfigurationErrors()
         {
             suite.tilesets[0].floorTile = "NOPE";

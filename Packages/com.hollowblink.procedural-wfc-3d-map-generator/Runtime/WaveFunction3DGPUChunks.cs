@@ -440,7 +440,9 @@ namespace WFC3DMapGenerator
             {
                 if (component is Tile3D || component is MeshFilter || component is MeshRenderer || component is Transform) continue;
                 Component newComponent = newTile.AddComponent(component.GetType());
+#if UNITY_EDITOR
                 UnityEditor.EditorUtility.CopySerialized(component, newComponent);
+#endif
             }
 
             for(int i = 0; i < tile.gameObject.transform.childCount; i++)
