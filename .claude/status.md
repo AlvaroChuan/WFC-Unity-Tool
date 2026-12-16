@@ -14,37 +14,35 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   System.Random and all shader LCGs / `%64` noise removed. Keys:
   - CPU: tie-break `Range(Mix(Key(seed,TieBreak), k), ties)`, tile `Mix(Mix(Key(seed,TileChoice), k), cell)`; k = selection number in the run.
   - GPU patch: `dispatchIndex` (every dispatch of the run) + patch iteration + cell; tie-break = min 32-bit noise in the patch.
-  - GPU wavefront: `selectionStep` (host counter) + cell; noise still 6 bits (see notes).
+  - GPU wavefront: `selectionStep` (host counter) + cell; 24-bit tie-break noise (step 5).
   - `ChooseWeighted(domain, uint r)` uses `Range` (multiply-high); GPU mirror in WfcChoose.hlsl.
   115/115 EditMode tests pass, incl. bit-exact C# == HLSL cross-check on RTX 4080 / D3D11.
 - In-Editor check passed (user, 2026-12-16): SampleScene CPU + GPU components work after the refactor.
   Legacy Cell3D.cs / Cell3D.prefab / CellMat.mat deleted (commit 734a5d8).
+- Step 5 (correctness fixes, one commit each, regression tests in CorrectnessTests.cs / GpuSolverTests.cs):
+  1. ff780c1 AC4: ban zero-support tiles at start; impossible collapse / emptied domain = contradiction.
+  2. 5cc0acc GPU-Patch-List option slots -1 past TileCount (latent on D3D11). GPU ProducesValidMaps now asserts.
+  3. 40acaa6 GPU tile choice = ADR-006 via shared WfcChoose.hlsl (was max(1,p), tile order 0,32,1,33..). Patch variants
+     retry more on Phobos (117 -> 292 local retries, 12x5x12 x10 seeds): weight-0 tiles are last resort now.
+  4. 63c99d4 Patch drivers generate only free layers (no ceiling regeneration; layer 0 when there is no floor).
+  5. Wavefront: initial propagation from forced cells, two-pass argmin (uniform ties, no 262,144-cell cap),
+     generation-stamp queues (no IsEnqueued race), no 200-pass cap (it produced invalid maps on long chains),
+     early stop after contradiction. Real tilesets: attempts 11-17 -> 10 per 10 seeds (no restarts).
+  127/127 tests pass.
 - Project upgraded to Unity 6.7 LTS (6000.7.0f1, f1bc7de); HotReload added (32d49ed).
   115/115 EditMode tests re-run on 6.7: all pass (47.8 s).
 
 ## In progress
-- Step 5, fixing in order (one commit each, tests in CorrectnessTests.cs):
-  1. AC4 initial zero-support bans + CollapseTo/emptied-domain contradiction — DONE (ff780c1).
-  2. GPU-Patch-List option slots (-1 past TileCount on host + RestartCells, `totalTiles` uniform) — DONE. Latent on
-     D3D11 (OOB reads return 0; fake options only raise entropy): GPU results identical before/after.
-     GpuSolverTests.ProducesValidMaps now asserts all 200 runs valid (was log-only). (5cc0acc)
-  3. GPU tile choice = ADR-006 via shared WfcChoose.hlsl (was max(1,p) and tile order 0,32,1,33,...) — DONE.
-     Bit-exact vs C# (GpuChoiceTests). Effect: patch variants retry more on Phobos (e.g. 117 -> 292 local retries,
-     12x5x12 x10 seeds) since weight-0 tiles are last resort now; Patch-List and Patch-Bitmask now identical. (40acaa6)
-  4. Patch drivers generate only free layers (no ceiling regeneration; layer 0 generated when there is no floor) —
-     DONE. Real-tileset results unchanged (ceiling was regenerated as EMPTY anyway); one layer of dispatches less.
+- Nothing.
 
 ## Next
-1. Step 5: correctness fixes (list below), each verified by tests.
-2. Step 6: fair CPU baselines; Step 7: benchmark harness (`BenchmarkSuite`).
+1. Step 6: fair CPU baselines (design 001).
+2. Step 7: benchmark harness (`BenchmarkSuite`).
 
 ## Blockers / notes
 - Run tests with the Editor open, via the Pipeline CLI (`unity` on PATH, Editor server on port 7800):
   `unity command --project-path . test run --mode editor --filter-type assembly --filter WFC.Core.Tests --async-tests true`,
   then poll `unity command --project-path . test status --id <id> --detail failures`. Full suite ≈ 48 s.
   Recompile after C# edits: `unity command --project-path . script recompile` + poll `script recompile_status`.
-- Known legacy bugs (step 5). Latent with current tilesets = no invalid maps, but they distort costs:
-  - wavefront: no initial propagation from floor/ceiling → extra full restarts;
-  - wavefront: argmin packs entropy|6-bit noise|18-bit index → tie-break not uniform (low index wins on equal noise),
-    caps at 262,144 cells. Fix idea: two-pass argmin (key = entropy|24-bit noise, then min index among equal keys);
-  - wavefront: IsEnqueued duplicate race; 200-pass propagation cap;
+- Known remaining edge case (not fixed): CPU AC3/sweep solvers with SizeY == 2 and incompatible floor/ceiling report
+  Success (forced cells are never revised against each other). Patch GPU driver checks this host-side.

@@ -15,7 +15,7 @@
 - Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
 - Solvers/Gpu/GpuPatchSolvers.cs — GPU-Patch-List, GPU-Patch-Bitmask, GPU-Patch-AC3-Bitmask (layered 4x1x4 patches, layer retry); GpuBitmaskStructs
-- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 (global argmin + queue propagation)
+- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 (initial propagation, two-pass argmin, generation-stamp queue propagation)
 - Solvers/Gpu/WFCStructs.cs — blittable structs mirrored in HLSL
 
 ## Assets/WFC (Assembly-CSharp front-ends)
@@ -30,7 +30,7 @@
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
 - TileTablesTests.cs — parity vs verbatim legacy preprocessing, symmetry, masks, no asset mutation, choice rule
 - SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement; ValidatorTests; TestProblems helper
-- GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets (logs retries/attempts)
+- GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets (asserts); patch layer-range test; WavefrontTests (initial propagation, long chains, uniform argmin, >2^18 cells)
 - RandomTests.cs + RandomCheck.compute — RNG reference values, uniformity, bit-exact C# == HLSL cross-check
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables (SyntheticProblems helper): AC4 zero-support bans, forced-tile contradiction; GpuChoiceTests (WfcChoose.hlsl == ChooseWeighted)
 - ChooseCheck.compute — test-only kernel evaluating WfcChoose.hlsl on host-chosen domains/draws

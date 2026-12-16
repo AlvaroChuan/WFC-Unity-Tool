@@ -1,6 +1,8 @@
 #pragma kernel Kernel_InitializeGrid
 #pragma kernel Kernel_ResetGlobalMin
 #pragma kernel Kernel_MinEntropy
+#pragma kernel Kernel_MinIndex
+#pragma kernel Kernel_SeedQueue
 #pragma kernel Kernel_ResetQueueA
 #pragma kernel Kernel_Collapse
 #pragma kernel Kernel_PrepareA
@@ -8,6 +10,9 @@
 #pragma kernel Kernel_PrepareB
 #pragma kernel Kernel_PropagateB
 
+// GPU-Wavefront-AC3 (design 001). Step 5 fixes: initial propagation from forced cells (Kernel_SeedQueue), two-pass argmin
+// (entropy|24-bit noise, then lowest index among equal keys; no 18-bit index cap), queue membership by generation stamps
+// (no set/clear race, no duplicates, no lost re-checks), early stop of propagation after a contradiction.
 #include "WfcRandom.hlsl"
 
 struct Cell3DStructBitmask
@@ -48,8 +53,12 @@ RWStructuredBuffer<uint> QueueB;
 RWStructuredBuffer<uint> QueueCountA;
 RWStructuredBuffer<uint> QueueCountB;
 RWStructuredBuffer<uint> DispatchArgs;
-RWStructuredBuffer<uint> GlobalMin;
-RWStructuredBuffer<uint> IsEnqueued;
+RWStructuredBuffer<uint> GlobalMin;      // [0] = min selection key, [1] = min cell index holding that key
+// Queue membership: EnqueuedStamp[c] = generation of the last queue c was appended to. Generation[0] = generation of the
+// queue being processed; propagation appends to generation + 1. A cell is appended at most once per queue, and a cell
+// being processed is re-appended whenever a neighbour shrinks in the same pass (nothing is ever cleared concurrently).
+RWStructuredBuffer<uint> EnqueuedStamp;
+RWStructuredBuffer<uint> Generation;
 RWStructuredBuffer<uint> Incompatibilities;
 
 // --- Helper Functions ---
@@ -162,26 +171,26 @@ bool CheckNeighbours(uint index) {
 }
 
 // Queue Enqueue Logic
-void TryEnqueueA(uint index) {
-    if(output[index].collapsed == 1) return;
+bool Claim(uint index) {
+    if(output[index].collapsed == 1) return false;
+    uint stamp = Generation[0] + 1;
     uint original;
-    InterlockedExchange(IsEnqueued[index], 1, original);
-    if(original == 0) {
-        uint qIndex;
-        InterlockedAdd(QueueCountA[0], 1, qIndex);
-        QueueA[qIndex] = index;
-    }
+    InterlockedMax(EnqueuedStamp[index], stamp, original);
+    return original < stamp;
+}
+
+void TryEnqueueA(uint index) {
+    if(!Claim(index)) return;
+    uint qIndex;
+    InterlockedAdd(QueueCountA[0], 1, qIndex);
+    QueueA[qIndex] = index;
 }
 
 void TryEnqueueB(uint index) {
-    if(output[index].collapsed == 1) return;
-    uint original;
-    InterlockedExchange(IsEnqueued[index], 1, original);
-    if(original == 0) {
-        uint qIndex;
-        InterlockedAdd(QueueCountB[0], 1, qIndex);
-        QueueB[qIndex] = index;
-    }
+    if(!Claim(index)) return;
+    uint qIndex;
+    InterlockedAdd(QueueCountB[0], 1, qIndex);
+    QueueB[qIndex] = index;
 }
 
 void EnqueueNeighborsA(uint index) {
@@ -204,13 +213,18 @@ void EnqueueNeighborsB(uint index) {
     if(coord.z < gridDimensionsZ-1) TryEnqueueB(CoordToIndex(coord.x, coord.y, coord.z+1));
 }
 
+// Selection key: [entropy: 8 bits] | [noise: 24 bits]. Noise from the shared RNG keyed by (seed, step, cell).
+uint SelectionKey(uint index, uint entropy) {
+    return (entropy << 24) | (WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), selectionStep), index) >> 8);
+}
+
 // --- Kernels ---
 
 [numthreads(64,1,1)]
 void Kernel_InitializeGrid(uint3 id : SV_DispatchThreadID) {
     if(id.x >= totalCells) return;
     
-    IsEnqueued[id.x] = 0;
+    EnqueuedStamp[id.x] = 0;
     if (output[id.x].collapsed == 1) return; // Ignore CPU pre-collapsed floors
 
     uint2 fullMask = uint2(0, 0);
@@ -226,24 +240,31 @@ void Kernel_InitializeGrid(uint3 id : SV_DispatchThreadID) {
 [numthreads(1,1,1)]
 void Kernel_ResetGlobalMin(uint3 id : SV_DispatchThreadID) {
     GlobalMin[0] = 0xFFFFFFFF;
+    GlobalMin[1] = 0xFFFFFFFF;
 }
 
 [numthreads(64,1,1)]
 void Kernel_MinEntropy(uint3 id : SV_DispatchThreadID) {
     if(id.x >= totalCells) return;
     if(output[id.x].collapsed == 1) return;
-    
     uint e = output[id.x].entropy;
-    if(e > 0) {
-        // Tie-breaker: top 6 bits of the shared RNG keyed by (seed, step, cell).
-        // 6 bits + lowest index on equal noise is not uniform (known bug, step 5).
-        uint noise = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), selectionStep), id.x) >> 26;
-        
-        // Pack: [Entropy: 8 bits] | [Noise: 6 bits] | [Index: 18 bits]
-        // This allows up to 262,144 cells (e.g. 64x64x64 grid).
-        uint encoded = (e << 24) | (noise << 18) | id.x;
-        InterlockedMin(GlobalMin[0], encoded);
-    }
+    if(e > 0) InterlockedMin(GlobalMin[0], SelectionKey(id.x, e));
+}
+
+// Second argmin pass: lowest index among the cells holding the minimum key (ties of 24-bit noise are ~2^-24 rare).
+[numthreads(64,1,1)]
+void Kernel_MinIndex(uint3 id : SV_DispatchThreadID) {
+    if(id.x >= totalCells) return;
+    if(output[id.x].collapsed == 1) return;
+    uint e = output[id.x].entropy;
+    if(e > 0 && SelectionKey(id.x, e) == GlobalMin[0]) InterlockedMin(GlobalMin[1], id.x);
+}
+
+// Initial propagation: every forced (pre-collapsed) cell enqueues its free neighbours.
+[numthreads(64,1,1)]
+void Kernel_SeedQueue(uint3 id : SV_DispatchThreadID) {
+    if(id.x >= totalCells) return;
+    if(output[id.x].collapsed == 1) EnqueueNeighborsA(id.x);
 }
 
 [numthreads(1,1,1)]
@@ -256,8 +277,7 @@ void Kernel_Collapse(uint3 id : SV_DispatchThreadID) {
     uint minPacked = GlobalMin[0];
     if(minPacked == 0xFFFFFFFF) return; // Finished
     
-    // Unpack using an 18-bit bitmask (0x3FFFF)
-    uint cellIndex = minPacked & 0x3FFFF;
+    uint cellIndex = GlobalMin[1];
     uint entropy = minPacked >> 24;
     
     if (entropy == 0) {
@@ -287,7 +307,8 @@ void Kernel_Collapse(uint3 id : SV_DispatchThreadID) {
 
 [numthreads(1,1,1)]
 void Kernel_PrepareA(uint3 id : SV_DispatchThreadID) {
-    uint count = QueueCountA[0];
+    uint count = Incompatibilities[0] > 0 ? 0 : QueueCountA[0]; // stop propagating after a contradiction
+    Generation[0] += 1; // now processing queue A; PropagateA appends to the next generation
     DispatchArgs[0] = (count + 63) / 64; // X thread groups
     DispatchArgs[1] = 1;
     DispatchArgs[2] = 1;
@@ -298,7 +319,6 @@ void Kernel_PrepareA(uint3 id : SV_DispatchThreadID) {
 void Kernel_PropagateA(uint3 id : SV_DispatchThreadID) {
     if(id.x >= QueueCountA[0]) return;
     uint cellIndex = QueueA[id.x];
-    IsEnqueued[cellIndex] = 0;
     
     if(CheckNeighbours(cellIndex)) {
         if(output[cellIndex].entropy == 0) {
@@ -311,7 +331,8 @@ void Kernel_PropagateA(uint3 id : SV_DispatchThreadID) {
 
 [numthreads(1,1,1)]
 void Kernel_PrepareB(uint3 id : SV_DispatchThreadID) {
-    uint count = QueueCountB[0];
+    uint count = Incompatibilities[0] > 0 ? 0 : QueueCountB[0]; // stop propagating after a contradiction
+    Generation[0] += 1; // now processing queue B; PropagateB appends to the next generation
     DispatchArgs[0] = (count + 63) / 64; // X thread groups
     DispatchArgs[1] = 1;
     DispatchArgs[2] = 1;
@@ -322,7 +343,6 @@ void Kernel_PrepareB(uint3 id : SV_DispatchThreadID) {
 void Kernel_PropagateB(uint3 id : SV_DispatchThreadID) {
     if(id.x >= QueueCountB[0]) return;
     uint cellIndex = QueueB[id.x];
-    IsEnqueued[cellIndex] = 0;
     
     if(CheckNeighbours(cellIndex)) {
         if(output[cellIndex].entropy == 0) {
