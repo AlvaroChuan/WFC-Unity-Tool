@@ -11,7 +11,7 @@ namespace WFC.Solvers.Gpu
 {
     /// <summary>
     /// Driver of the patch-based GPU variants (legacy WaveFunction3DGPU / GPUBitmask / GPUAC3Bitmask), port with
-    /// unchanged algorithm: layers are generated bottom-up from y = 1; each layer runs 4 dispatches with offsets
+    /// unchanged algorithm: free layers are generated bottom-up; each layer runs 4 dispatches with offsets
     /// (0,0), (2,0), (0,2), (2,2); every thread solves a 4x1x4 patch sequentially (kernel CSMain, numthreads(2,1,2),
     /// ceil(X/10) x 1 x ceil(Z/10) groups). If any patch reports a contradiction the layer is retried from the last
     /// good host copy (RunStats.LocalRetries, ADR-003).
@@ -19,7 +19,8 @@ namespace WFC.Solvers.Gpu
     /// Changed from legacy: the AsyncGPUReadback continuation that waited a frame between layers is replaced by a
     /// synchronous loop (timing rule of design 001); offset is set with SetInts. Randomness (step 4): the kernel keys its
     /// draws by (seed, dispatchIndex, patch iteration, cell); dispatchIndex counts every dispatch of the run.
-    /// Kept from legacy (step 5): layers run up to y = SizeY - 1, so the ceiling layer is regenerated.
+    /// Step 5 fix: only free layers are generated, i.e. y = 1 (0 without a floor) up to SizeY - 2 (SizeY - 1 without a
+    /// ceiling). Legacy always ran y = 1 .. SizeY - 1, regenerating the forced ceiling and leaving y = 0 empty without a floor.
     /// Collapses / PropagationSteps are not counted (GPU-side work).
     /// </summary>
     public abstract class GpuPatchSolverBase<TCell, TTile> : GpuSolverBase
@@ -63,7 +64,15 @@ namespace WFC.Solvers.Gpu
             var state = new int[1];
             int groupsX = Mathf.CeilToInt(P.SizeX / 10f);
             int groupsZ = Mathf.CeilToInt(P.SizeZ / 10f);
-            int layer = 1;
+            int firstLayer = P.HasFloor ? 1 : 0;
+            int lastLayer = P.HasCeiling ? P.SizeY - 2 : P.SizeY - 1;
+            if (lastLayer < firstLayer)
+            {
+                // Only forced layers (SizeY == 1, or floor + ceiling with SizeY == 2): nothing to generate.
+                bool touching = P.HasFloor && P.HasCeiling;
+                return !touching || T.IsAllowed(T.FloorTile, Direction.Above, T.CeilingTile) ? SolveStatus.Success : SolveStatus.BudgetExhausted;
+            }
+            int layer = firstLayer;
             int dispatchIndex = 0;
 
             while (true)
@@ -88,8 +97,7 @@ namespace WFC.Solvers.Gpu
                 }
 
                 Sync(cellBuffer, hostCells);
-                // Legacy condition: advance while layer < SizeY - 1, i.e. the last layer generated is SizeY - 1.
-                if (layer > 0 && layer < P.SizeY - 1) { layer++; continue; }
+                if (layer < lastLayer) { layer++; continue; }
                 return SolveStatus.Success;
             }
         }

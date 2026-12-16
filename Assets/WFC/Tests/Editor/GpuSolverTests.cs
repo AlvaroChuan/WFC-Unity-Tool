@@ -65,6 +65,36 @@ namespace WFC.Core.Tests
                 CollectionAssert.AreEqual(a.Solve(p, 99, Budget).TileIds, b.Solve(p, 99, Budget).TileIds);
         }
 
+        static readonly string[] PatchVariants = { "GPU-Patch-List", "GPU-Patch-Bitmask", "GPU-Patch-AC3-Bitmask" };
+
+        /// <summary>
+        /// Step 5: the forced ceiling layer must not be regenerated. T0 = F (floor), T1 = A (weight 1000), T2 = C (ceiling,
+        /// weight 1); A or C may sit above A, so a regenerated top layer would be mostly A (boundary violations).
+        /// Also covers the no-floor case: layer 0 must be generated, not left empty.
+        /// </summary>
+        [TestCaseSource(nameof(PatchVariants))]
+        public void PatchDriversKeepForcedLayersAndFillTheRest(string variant)
+        {
+            const int F = 0, A = 1, C = 2;
+            Func<int, Direction, int, bool> adj = (a, d, b) =>
+            {
+                if (d.IsHorizontal()) return true;
+                int lo = d == Direction.Above ? a : b, hi = d == Direction.Above ? b : a; // hi sits on top of lo
+                return (lo == F && hi == A) || (lo == A && (hi == A || hi == C)) || (lo == C && hi == C);
+            };
+            var withCeiling = new WfcProblem(TileTables.FromAdjacency(3, adj, new[] { 1, 1000, 1 }, F, C), 6, 4, 6);
+            var noFloor = new WfcProblem(TileTables.FromAdjacency(3, adj, new[] { 1, 1000, 1 }, -1, C), 6, 4, 6);
+            using (IWfcSolver solver = Make(variant))
+                foreach (WfcProblem p in new[] { withCeiling, noFloor })
+                    for (uint seed = 1; seed <= 3; seed++)
+                    {
+                        WfcResult r = solver.Solve(p, seed, Budget);
+                        Assert.AreEqual(SolveStatus.Success, r.Status, $"floor={p.HasFloor} seed {seed}: {r.Message}");
+                        ValidationReport v = WfcValidator.Validate(p, r.TileIds);
+                        Assert.IsTrue(v.IsValid, $"floor={p.HasFloor} seed {seed}: {v}");
+                    }
+        }
+
         /// <summary>Every run on every tileset must be valid; the log keeps restart/retry counts as baseline evidence.</summary>
         [TestCaseSource(nameof(VariantNames))]
         public void ProducesValidMaps(string variant)

@@ -30,7 +30,9 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
      GpuSolverTests.ProducesValidMaps now asserts all 200 runs valid (was log-only). (5cc0acc)
   3. GPU tile choice = ADR-006 via shared WfcChoose.hlsl (was max(1,p) and tile order 0,32,1,33,...) — DONE.
      Bit-exact vs C# (GpuChoiceTests). Effect: patch variants retry more on Phobos (e.g. 117 -> 292 local retries,
-     12x5x12 x10 seeds) since weight-0 tiles are last resort now; Patch-List and Patch-Bitmask now identical.
+     12x5x12 x10 seeds) since weight-0 tiles are last resort now; Patch-List and Patch-Bitmask now identical. (40acaa6)
+  4. Patch drivers generate only free layers (no ceiling regeneration; layer 0 generated when there is no floor) —
+     DONE. Real-tileset results unchanged (ceiling was regenerated as EMPTY anyway); one layer of dispatches less.
 
 ## Next
 1. Step 5: correctness fixes (list below), each verified by tests.
@@ -46,4 +48,3 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   - wavefront: argmin packs entropy|6-bit noise|18-bit index → tie-break not uniform (low index wins on equal noise),
     caps at 262,144 cells. Fix idea: two-pass argmin (key = entropy|24-bit noise, then min index among equal keys);
   - wavefront: IsEnqueued duplicate race; 200-pass propagation cap;
-  - patch drivers regenerate the ceiling layer (masked: tilesets only allow EMPTY above the top terrain layer);
