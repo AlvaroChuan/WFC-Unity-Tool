@@ -72,7 +72,7 @@ namespace WFC.Core
             int count = 0;
             for (ulong m = domain; m != 0; m &= m - 1)
             {
-                total += Weights[TrailingZeroCount(m)];
+                total += Weights[Bits.TrailingZeroCount(m)];
                 count++;
             }
             if (count == 0) return -1;
@@ -82,7 +82,7 @@ namespace WFC.Core
                 long target = WfcRandom.Range(r, (uint)total);
                 for (ulong m = domain; m != 0; m &= m - 1)
                 {
-                    int t = TrailingZeroCount(m);
+                    int t = Bits.TrailingZeroCount(m);
                     target -= Weights[t];
                     if (target < 0) return t;
                 }
@@ -90,7 +90,7 @@ namespace WFC.Core
 
             int k = WfcRandom.Range(r, count);
             for (ulong m = domain; m != 0; m &= m - 1, k--)
-                if (k == 0) return TrailingZeroCount(m);
+                if (k == 0) return Bits.TrailingZeroCount(m);
             return -1; // unreachable
         }
 
@@ -119,11 +119,26 @@ namespace WFC.Core
             return domain[k];
         }
 
-        private static int TrailingZeroCount(ulong v)
+        /// <summary>
+        /// Same rule for a flat list domain: items[offset .. offset + count) in ascending tile order (step 6, ADR-007).
+        /// </summary>
+        public int ChooseWeighted(int[] items, int offset, int count, uint r)
         {
-            int n = 0;
-            while ((v & 1UL) == 0) { v >>= 1; n++; }
-            return n;
+            if (count == 0) return -1;
+            long total = 0;
+            for (int i = 0; i < count; i++) total += Weights[items[offset + i]];
+
+            if (total > 0)
+            {
+                long target = WfcRandom.Range(r, (uint)total);
+                for (int i = 0; i < count; i++)
+                {
+                    target -= Weights[items[offset + i]];
+                    if (target < 0) return items[offset + i];
+                }
+            }
+
+            return items[offset + WfcRandom.Range(r, count)];
         }
 
         /// <summary>Tiles allowed in the neighbour cell in direction d when this cell holds tile t.</summary>

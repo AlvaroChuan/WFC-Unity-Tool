@@ -12,6 +12,9 @@ namespace WFC.Solvers.Cpu
     ///
     /// Randomness: shared counter-based RNG (<see cref="WfcRandom"/>, step 4). Selection number k of the run (counted
     /// across attempts) draws its tie-break from key (seed, TieBreak, k) and its tile from (seed, TileChoice, k, cell).
+    ///
+    /// Selection (step 6): <see cref="EntropyBuckets"/> instead of a scan of all cells. Subclasses must change entropy
+    /// only through <see cref="SetEntropy"/> and collapse only through <see cref="MarkCollapsed"/>.
     /// </summary>
     public abstract class CpuSolverBase : IWfcSolver
     {
@@ -26,11 +29,11 @@ namespace WFC.Solvers.Cpu
         private uint selection;   // selections made in this run, across attempts
         private uint tileKey;     // key of the current selection's tile draw
 
-        protected bool[] Collapsed;
-        protected int[] Entropy;  // remaining option count per cell, maintained by the subclass
-        protected int[] Chosen;   // tile per collapsed cell, -1 otherwise
+        protected bool[] Collapsed;  // read-only for subclasses: use MarkCollapsed
+        protected int[] Entropy;     // remaining option count per cell; read-only for subclasses: use SetEntropy
+        protected int[] Chosen;      // tile per collapsed cell, -1 otherwise
 
-        private int[] tieBuffer;
+        private readonly EntropyBuckets buckets = new EntropyBuckets();
         private SolveBudget budget;
         private Stopwatch clock;
         private const int BudgetCheckInterval = 64;
@@ -69,7 +72,6 @@ namespace WFC.Solvers.Cpu
             Collapsed = new bool[N];
             Entropy = new int[N];
             Chosen = new int[N];
-            tieBuffer = new int[N];
             Allocate();
             Stats.SetupMs = clock.Elapsed.TotalMilliseconds;
 
@@ -82,7 +84,8 @@ namespace WFC.Solvers.Cpu
 
                 Stats.Attempts++;
                 Array.Clear(Collapsed, 0, N);
-                for (int c = 0; c < N; c++) Chosen[c] = -1;
+                for (int c = 0; c < N; c++) { Chosen[c] = -1; Entropy[c] = TileCount; }
+                buckets.Reset(N, TileCount);
 
                 AttemptOutcome outcome = RunAttempt();
                 if (outcome == AttemptOutcome.Success) { result.Status = SolveStatus.Success; break; }
@@ -116,25 +119,33 @@ namespace WFC.Solvers.Cpu
             return budget.Cancellation.IsCancellationRequested || clock.Elapsed.TotalSeconds > budget.MaxSeconds;
         }
 
+        /// <summary>Update the remaining-option count of cell c (keeps the selection structure in step).</summary>
+        protected void SetEntropy(int c, int e)
+        {
+            if (Entropy[c] == e) return; // the sweep variants re-set every cell every sweep
+            Entropy[c] = e;
+            if (!Collapsed[c]) buckets.Set(c, e);
+        }
+
+        /// <summary>Fix cell c to tile: it leaves the selection structure. Entropy is set to 1.</summary>
+        protected void MarkCollapsed(int c, int tile)
+        {
+            Entropy[c] = 1;
+            Collapsed[c] = true;
+            Chosen[c] = tile;
+            buckets.Collapse(c);
+        }
+
         /// <summary>
         /// ADR-004: among uncollapsed cells, the minimum remaining-option count; ties broken uniformly at random.
         /// Returns -1 if every cell is collapsed. <paramref name="minEntropy"/> = 0 signals a contradiction.
         /// </summary>
         protected int SelectCell(out int minEntropy)
         {
-            minEntropy = int.MaxValue;
-            int ties = 0;
-            for (int c = 0; c < N; c++)
-            {
-                if (Collapsed[c]) continue;
-                int e = Entropy[c];
-                if (e < minEntropy) { minEntropy = e; ties = 0; }
-                if (e == minEntropy) tieBuffer[ties++] = c;
-            }
-            if (ties == 0) return -1;
+            if (!buckets.Min(out minEntropy, out int ties)) return -1;
             uint k = selection++;
             tileKey = WfcRandom.Mix(WfcRandom.Key(seed, WfcRandom.TileChoice), k);
-            return tieBuffer[WfcRandom.Range(WfcRandom.Mix(WfcRandom.Key(seed, WfcRandom.TieBreak), k), ties)];
+            return buckets.At(minEntropy, WfcRandom.Range(WfcRandom.Mix(WfcRandom.Key(seed, WfcRandom.TieBreak), k), ties));
         }
 
         /// <summary>Random value for the tile choice of <paramref name="cell"/>, the cell just returned by SelectCell.</summary>

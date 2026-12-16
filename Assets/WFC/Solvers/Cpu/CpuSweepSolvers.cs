@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using WFC.Core;
 
 namespace WFC.Solvers.Cpu
@@ -8,30 +7,26 @@ namespace WFC.Solvers.Cpu
     /// Each sweep visits every uncollapsed cell in index order and recomputes its domain from the full tile set,
     /// intersected with the support of each neighbour's current domain. One sweep per collapse; no fixpoint.
     /// PropagationSteps = cell evaluations.
+    /// Step 6 (ADR-007): flat list domains and marked support sets, no allocation in the loop; same semantics.
     /// </summary>
     public sealed class CpuListSolver : CpuSolverBase
     {
         public override string Name => "CPU-List";
 
-        private List<int>[] dom;
-        private int[] allTiles;
+        private ListDomains dom;
+        private SupportMarks marks;
+        private int[] options; // scratch domain of the cell being evaluated
 
         protected override void Allocate()
         {
-            dom = new List<int>[N];
-            for (int c = 0; c < N; c++) dom[c] = new List<int>(TileCount);
-            allTiles = new int[TileCount];
-            for (int t = 0; t < TileCount; t++) allTiles[t] = t;
+            dom = new ListDomains(N, TileCount);
+            marks = new SupportMarks(TileCount);
+            options = new int[TileCount];
         }
 
         protected override AttemptOutcome RunAttempt()
         {
-            for (int c = 0; c < N; c++)
-            {
-                dom[c].Clear();
-                dom[c].AddRange(allTiles);
-                Entropy[c] = TileCount;
-            }
+            dom.ResetAll();
             for (int c = 0; c < N; c++)
             {
                 int f = P.ForcedTile(c);
@@ -47,17 +42,15 @@ namespace WFC.Solvers.Cpu
                 if (cell < 0) return AttemptOutcome.Success;
                 if (min == 0) return AttemptOutcome.Contradiction;
 
-                Fix(cell, T.ChooseWeighted(dom[cell], TileDraw(cell)));
+                Fix(cell, T.ChooseWeighted(dom.Items, dom.Offset(cell), dom.Len[cell], TileDraw(cell)));
                 Stats.Collapses++;
             }
         }
 
         private void Fix(int c, int tile)
         {
-            dom[c] = new List<int> { tile };
-            Entropy[c] = 1;
-            Collapsed[c] = true;
-            Chosen[c] = tile;
+            dom.Fix(c, tile);
+            MarkCollapsed(c, tile);
         }
 
         private void CheckNeighbours(int c)
@@ -65,19 +58,17 @@ namespace WFC.Solvers.Cpu
             if (Collapsed[c]) return;
             Stats.PropagationSteps++;
 
-            var options = new List<int>(allTiles); // legacy: restart from the full set every sweep
+            int count = TileCount; // legacy: restart from the full set every sweep
+            for (int t = 0; t < TileCount; t++) options[t] = t;
             for (int d = 0; d < Directions.Count; d++)
             {
                 int n = P.Neighbour(c, (Direction)d);
                 if (n < 0) continue;
-                Direction back = ((Direction)d).Opposite();
-                var valid = new List<int>();
-                foreach (int t in dom[n]) valid.AddRange(T.Allowed(back, t));
-                for (int i = options.Count - 1; i >= 0; i--)
-                    if (!valid.Contains(options[i])) options.RemoveAt(i);
+                marks.MarkSupport(T, dom, n, ((Direction)d).Opposite());
+                count = marks.Filter(options, count);
             }
-            dom[c] = options;
-            Entropy[c] = options.Count;
+            dom.Set(c, options, count);
+            SetEntropy(c, count);
         }
     }
 
@@ -108,7 +99,7 @@ namespace WFC.Solvers.Cpu
         protected override AttemptOutcome RunAttempt()
         {
             ulong full = T.InitialDomainMask;
-            for (int c = 0; c < N; c++) { mask[c] = full; Entropy[c] = TileCount; }
+            for (int c = 0; c < N; c++) mask[c] = full;
             for (int c = 0; c < N; c++)
             {
                 int f = P.ForcedTile(c);
@@ -132,9 +123,7 @@ namespace WFC.Solvers.Cpu
         private void Fix(int c, int tile)
         {
             mask[c] = 1UL << tile;
-            Entropy[c] = 1;
-            Collapsed[c] = true;
-            Chosen[c] = tile;
+            MarkCollapsed(c, tile);
         }
 
         private void CheckNeighbours(int c)
@@ -147,14 +136,14 @@ namespace WFC.Solvers.Cpu
             {
                 int n = P.Neighbour(c, (Direction)d);
                 if (n < 0) continue;
-                current &= BitmaskTables.Support(table[(int)((Direction)d).Opposite()], mask[n], TileCount);
+                current &= BitmaskTables.Support(table[(int)((Direction)d).Opposite()], mask[n]);
             }
             mask[c] = current;
-            Entropy[c] = BitmaskTables.PopCount(current);
+            SetEntropy(c, Bits.PopCount(current));
         }
     }
 
-    /// <summary>Bitmask helpers shared by the bitmask CPU variants (same loops as the legacy code).</summary>
+    /// <summary>Bitmask helpers shared by the bitmask CPU variants.</summary>
     internal static class BitmaskTables
     {
         public static ulong[][] Build(TileTables t)
@@ -168,20 +157,86 @@ namespace WFC.Solvers.Cpu
             return table;
         }
 
-        /// <summary>Union of dirTable[i] over the tiles i in neighbourMask (legacy loop over all tile indices).</summary>
-        public static ulong Support(ulong[] dirTable, ulong neighbourMask, int tileCount)
+        /// <summary>
+        /// Union of dirTable[i] over the tiles i in neighbourMask. Shifts the mask and stops at its highest set bit
+        /// (step 6; legacy tested all tileCount bits). Faster than set-bit iteration on the mostly dense masks seen here.
+        /// </summary>
+        public static ulong Support(ulong[] dirTable, ulong neighbourMask)
         {
             ulong allowed = 0;
-            for (int i = 0; i < tileCount; i++)
-                if ((neighbourMask & (1UL << i)) != 0) allowed |= dirTable[i];
+            for (int i = 0; neighbourMask != 0; i++, neighbourMask >>= 1)
+                if ((neighbourMask & 1UL) != 0) allowed |= dirTable[i];
             return allowed;
         }
+    }
 
-        public static int PopCount(ulong v)
+    /// <summary>
+    /// Flat list domains (ADR-007): cell c holds Len[c] tile ids in ascending order at Items[c * T ..].
+    /// Same contents as the legacy List&lt;int&gt; per cell, without per-cell objects or allocation in the loop.
+    /// </summary>
+    internal sealed class ListDomains
+    {
+        public readonly int[] Items;
+        public readonly int[] Len;
+        private readonly int tiles;
+
+        public ListDomains(int cells, int tileCount)
         {
-            int count = 0;
-            while (v != 0) { count++; v &= v - 1; }
-            return count;
+            tiles = tileCount;
+            Items = new int[cells * tileCount];
+            Len = new int[cells];
+        }
+
+        public int Offset(int c) => c * tiles;
+
+        public void ResetAll()
+        {
+            for (int c = 0, o = 0; c < Len.Length; c++, o += tiles)
+            {
+                for (int t = 0; t < tiles; t++) Items[o + t] = t;
+                Len[c] = tiles;
+            }
+        }
+
+        public void Fix(int c, int tile) { Items[c * tiles] = tile; Len[c] = 1; }
+
+        public void Set(int c, int[] src, int count)
+        {
+            System.Array.Copy(src, 0, Items, c * tiles, count);
+            Len[c] = count;
+        }
+
+        public void CopyTo(int c, int[] dst) => System.Array.Copy(Items, c * tiles, dst, 0, Len[c]);
+    }
+
+    /// <summary>
+    /// Support set of one neighbour as a stamped mark array (ADR-007): marking costs the sum of the Allowed list lengths,
+    /// membership is O(1). Replaces the legacy concatenated list + List.Contains.
+    /// </summary>
+    internal sealed class SupportMarks
+    {
+        private readonly int[] mark;
+        private int stamp;
+
+        public SupportMarks(int tileCount) { mark = new int[tileCount]; }
+
+        /// <summary>Mark the tiles allowed in direction <paramref name="back"/> of any tile still possible in cell n.</summary>
+        public void MarkSupport(TileTables t, ListDomains dom, int n, Direction back)
+        {
+            if (stamp == int.MaxValue) { System.Array.Clear(mark, 0, mark.Length); stamp = 0; }
+            stamp++;
+            int o = dom.Offset(n), len = dom.Len[n];
+            for (int i = 0; i < len; i++)
+                foreach (int u in t.Allowed(back, dom.Items[o + i])) mark[u] = stamp;
+        }
+
+        /// <summary>Keep the marked options (order preserved); returns the new count.</summary>
+        public int Filter(int[] options, int count)
+        {
+            int kept = 0;
+            for (int i = 0; i < count; i++)
+                if (mark[options[i]] == stamp) options[kept++] = options[i];
+            return kept;
         }
     }
 }

@@ -90,57 +90,50 @@ namespace WFC.Solvers.Cpu
         }
     }
 
-    /// <summary>Port of legacy WaveFunction3DAC3 (list domains, List.Contains filtering).</summary>
+    /// <summary>
+    /// Port of legacy WaveFunction3DAC3 (list domains). Step 6 (ADR-007): flat list domains and marked support sets
+    /// instead of List&lt;int&gt; per cell + concatenated support list + List.Contains; same semantics.
+    /// </summary>
     public sealed class CpuListAc3Solver : CpuAc3SolverBase
     {
         public override string Name => "CPU-List-AC3";
 
-        private List<int>[] dom;
-        private int[] allTiles;
+        private ListDomains dom;
+        private SupportMarks marks;
+        private int[] options;
 
         protected override void AllocateDomains()
         {
-            dom = new List<int>[N];
-            allTiles = new int[TileCount];
-            for (int t = 0; t < TileCount; t++) allTiles[t] = t;
+            dom = new ListDomains(N, TileCount);
+            marks = new SupportMarks(TileCount);
+            options = new int[TileCount];
         }
 
-        protected override void ResetDomains()
-        {
-            for (int c = 0; c < N; c++)
-            {
-                dom[c] = new List<int>(allTiles);
-                Entropy[c] = TileCount;
-            }
-        }
+        protected override void ResetDomains() => dom.ResetAll();
 
         protected override void Fix(int c, int tile)
         {
-            dom[c] = new List<int> { tile };
-            Entropy[c] = 1;
-            Collapsed[c] = true;
-            Chosen[c] = tile;
+            dom.Fix(c, tile);
+            MarkCollapsed(c, tile);
         }
 
-        protected override int Choose(int c) => T.ChooseWeighted(dom[c], TileDraw(c));
+        protected override int Choose(int c) => T.ChooseWeighted(dom.Items, dom.Offset(c), dom.Len[c], TileDraw(c));
 
         protected override bool Revise(int c)
         {
-            int oldCount = dom[c].Count;
-            var options = new List<int>(dom[c]); // legacy: start from the current domain
+            int oldCount = dom.Len[c];
+            dom.CopyTo(c, options); // legacy: start from the current domain
+            int count = oldCount;
             for (int d = 0; d < Directions.Count; d++)
             {
                 int n = P.Neighbour(c, (Direction)d);
                 if (n < 0) continue;
-                Direction back = ((Direction)d).Opposite();
-                var valid = new List<int>();
-                foreach (int t in dom[n]) valid.AddRange(T.Allowed(back, t));
-                for (int i = options.Count - 1; i >= 0; i--)
-                    if (!valid.Contains(options[i])) options.RemoveAt(i);
+                marks.MarkSupport(T, dom, n, ((Direction)d).Opposite());
+                count = marks.Filter(options, count);
             }
-            if (options.Count == oldCount) return false;
-            dom[c] = options;
-            Entropy[c] = options.Count;
+            if (count == oldCount) return false;
+            dom.Set(c, options, count);
+            SetEntropy(c, count);
             return true;
         }
     }
@@ -168,15 +161,13 @@ namespace WFC.Solvers.Cpu
         protected override void ResetDomains()
         {
             ulong full = T.InitialDomainMask;
-            for (int c = 0; c < N; c++) { mask[c] = full; Entropy[c] = TileCount; }
+            for (int c = 0; c < N; c++) mask[c] = full;
         }
 
         protected override void Fix(int c, int tile)
         {
             mask[c] = 1UL << tile;
-            Entropy[c] = 1;
-            Collapsed[c] = true;
-            Chosen[c] = tile;
+            MarkCollapsed(c, tile);
         }
 
         protected override int Choose(int c) => T.ChooseWeighted(mask[c], TileDraw(c));
@@ -189,11 +180,11 @@ namespace WFC.Solvers.Cpu
             {
                 int n = P.Neighbour(c, (Direction)d);
                 if (n < 0) continue;
-                current &= BitmaskTables.Support(table[(int)((Direction)d).Opposite()], mask[n], TileCount);
+                current &= BitmaskTables.Support(table[(int)((Direction)d).Opposite()], mask[n]);
             }
             if (current == old) return false;
             mask[c] = current;
-            Entropy[c] = BitmaskTables.PopCount(current);
+            SetEntropy(c, Bits.PopCount(current));
             return true;
         }
     }

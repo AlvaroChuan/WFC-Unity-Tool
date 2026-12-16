@@ -109,6 +109,29 @@ namespace WFC.Core.Tests
             }
         }
 
+        /// <summary>
+        /// List and bitmask twins with the same propagation differ only in domain representation, so for a seed they must
+        /// make the same choices and return the same map (fairness check for step 6). Sweep twins are excluded: CPU-List
+        /// rebuilds each domain from the full tile set every sweep, CPU-Bitmask intersects with the current one (legacy).
+        /// </summary>
+        [TestCase("CPU-List-AC3", "CPU-Bitmask-AC3")]
+        [TestCase("CPU-List-AC4", "CPU-Bitmask-AC4")]
+        public void ListAndBitmaskTwinsReturnTheSameMap(string listName, string maskName)
+        {
+            foreach (string ts in TestProblems.TilesetNames())
+            {
+                WfcProblem p = TestProblems.Problem(ts, 10, 5, 10);
+                using (IWfcSolver a = Make(listName))
+                using (IWfcSolver b = Make(maskName))
+                    for (uint seed = 1; seed <= 3; seed++)
+                    {
+                        WfcResult ra = a.Solve(p, seed, Budget), rb = b.Solve(p, seed, Budget);
+                        Assert.AreEqual(ra.Stats.Attempts, rb.Stats.Attempts, $"{ts} seed {seed}: attempts");
+                        CollectionAssert.AreEqual(ra.TileIds, rb.TileIds, $"{ts} seed {seed}");
+                    }
+            }
+        }
+
         [Test]
         public void BitmaskSolversRejectMoreThan64Tiles()
         {
@@ -129,7 +152,62 @@ namespace WFC.Core.Tests
                 var list = Enumerable.Range(0, t.TileCount).Where(k => (mask & (1UL << k)) != 0).ToList();
                 uint r = (uint)rng.Next() ^ ((uint)rng.Next() << 16);
                 Assert.AreEqual(t.ChooseWeighted(mask, r), t.ChooseWeighted(list, r));
+                var flat = new int[list.Count + 3];
+                list.CopyTo(flat, 3);
+                Assert.AreEqual(t.ChooseWeighted(mask, r), t.ChooseWeighted(flat, 3, list.Count, r));
             }
+        }
+    }
+
+    /// <summary>Step 6 building blocks: selection buckets and bit helpers against naive references.</summary>
+    public class SelectionStructureTests
+    {
+        [Test]
+        public void EntropyBucketsMatchANaiveScan()
+        {
+            var rng = new System.Random(3);
+            var b = new EntropyBuckets();
+            for (int round = 0; round < 20; round++)
+            {
+                int n = rng.Next(1, 300), maxE = rng.Next(1, 70);
+                var entropy = Enumerable.Repeat(maxE, n).ToArray();
+                var collapsed = new bool[n];
+                b.Reset(n, maxE);
+                for (int op = 0; op < 2000; op++)
+                {
+                    int c = rng.Next(n);
+                    if (collapsed[c]) continue;
+                    if (rng.Next(10) == 0) { collapsed[c] = true; b.Collapse(c); }
+                    else { entropy[c] = rng.Next(0, maxE + 1); b.Set(c, entropy[c]); }
+
+                    var open = Enumerable.Range(0, n).Where(i => !collapsed[i]).ToList();
+                    bool any = b.Min(out int e, out int ties);
+                    Assert.AreEqual(open.Count > 0, any);
+                    if (!any) break;
+                    var expected = open.Where(i => entropy[i] == open.Min(j => entropy[j])).OrderBy(i => i).ToList();
+                    Assert.AreEqual(entropy[expected[0]], e);
+                    Assert.AreEqual(expected.Count, ties);
+                    CollectionAssert.AreEqual(expected, Enumerable.Range(0, ties).Select(k => b.At(e, k)).OrderBy(i => i).ToList());
+                }
+            }
+        }
+
+        [Test]
+        public void BitsMatchLoops()
+        {
+            var rng = new System.Random(9);
+            for (int i = 0; i < 20000; i++)
+            {
+                ulong v = ((ulong)(uint)rng.Next() << 33) ^ ((ulong)(uint)rng.Next() << 7) ^ (uint)rng.Next();
+                if (i < 64) v = 1UL << i;
+                if (v == 0) continue;
+                int pop = 0, tz = -1;
+                for (int k = 0; k < 64; k++) if ((v >> k & 1) != 0) { pop++; if (tz < 0) tz = k; }
+                Assert.AreEqual(pop, Bits.PopCount(v), $"{v:X16}");
+                Assert.AreEqual(tz, Bits.TrailingZeroCount(v), $"{v:X16}");
+            }
+            Assert.AreEqual(0, Bits.PopCount(0));
+            Assert.AreEqual(64, Bits.PopCount(ulong.MaxValue));
         }
     }
 

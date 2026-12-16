@@ -46,10 +46,7 @@ namespace WFC.Solvers.Cpu
             contradiction = false;
             ResetDomains();
             for (int c = 0; c < N; c++)
-            {
-                Entropy[c] = TileCount;
                 System.Array.Copy(initialEnabler, 0, enabler, c * TileCount * Directions.Count, initialEnabler.Length);
-            }
 
             // Tiles with no support at all on a face can't be used in a cell that has a neighbour on that face.
             for (int c = 0; c < N; c++)
@@ -83,7 +80,9 @@ namespace WFC.Solvers.Cpu
         {
             if (!IsPossible(c, t)) return;
             Remove(c, t);
-            if (--Entropy[c] == 0) contradiction = true;
+            int e = Entropy[c] - 1;
+            SetEntropy(c, e);
+            if (e == 0) contradiction = true;
             removals.Push((c, t));
         }
 
@@ -117,8 +116,7 @@ namespace WFC.Solvers.Cpu
             if (!IsPossible(c, tile)) return false;
             for (int t = 0; t < TileCount; t++)
                 if (t != tile && IsPossible(c, t)) Ban(c, t);
-            Collapsed[c] = true;
-            Chosen[c] = tile;
+            MarkCollapsed(c, tile);
             return Propagate();
         }
     }
@@ -182,9 +180,9 @@ namespace WFC.Solvers.Cpu
 
         protected override void Unsupport(int nb, Direction d, Direction opp, int t)
         {
+            // Set bits only, ascending (step 6). DecrementSupport can ban only 'comp' itself, so the snapshot stays exact.
             ulong active = table[(int)d][t] & mask[nb];
-            for (int comp = 0; comp < TileCount; comp++)
-                if ((active & (1UL << comp)) != 0) DecrementSupport(nb, comp, opp);
+            for (ulong m = active; m != 0; m &= m - 1) DecrementSupport(nb, Bits.TrailingZeroCount(m), opp);
         }
     }
 }

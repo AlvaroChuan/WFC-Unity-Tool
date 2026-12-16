@@ -2,15 +2,17 @@
 
 ## Assets/WFC/Core (asmdef WFC.Core — shared, pure data; design 001)
 - Core/Direction.cs — Direction enum (Up=Z+,Down=Z-,Right=X+,Left=X-,Above=Y+,Below=Y-; values are table indices), Opposite/Offset
-- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask+list (ADR-006); FromAdjacency(...) synthetic tables for tests
+- Core/TileTables.cs — TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask/list/flat-array (ADR-006); FromAdjacency(...) synthetic tables for tests
+- Core/Bits.cs — PopCount / TrailingZeroCount (branch-free, 64-bit)
 - Core/WfcRandom.cs — shared counter-based RNG (PCG hash): Hash, Key(seed, purpose), Mix(key, x), Range(r, n); mirrored by GPU/Shaders/WfcRandom.hlsl
 - Core/Solving/SolverTypes.cs — WfcProblem (dims, index convention, Neighbour, ForcedTile), SolveBudget, RunStats, WfcResult, SolveStatus, IWfcSolver
 - Core/Validation/WfcValidator.cs — validity gate: unassigned / adjacency / boundary violations → ValidationReport
 - Core/Presentation/MapPresenter.cs — tile ids → scene objects (outside timed region); Clear
 
 ## Assets/WFC/Solvers (asmdef WFC.Solvers — the 10 variants as pure-data IWfcSolver)
-- Solvers/Cpu/CpuSolverBase.cs — attempt loop (full restart), budget, timing, WfcRandom draws (TileDraw), min-entropy selection (ADR-004)
-- Solvers/Cpu/CpuSweepSolvers.cs — CPU-List, CPU-Bitmask (one full sweep per collapse); BitmaskTables helpers
+- Solvers/Cpu/CpuSolverBase.cs — attempt loop (full restart), budget, timing, WfcRandom draws (TileDraw), selection via EntropyBuckets (ADR-004); SetEntropy/MarkCollapsed
+- Solvers/Cpu/EntropyBuckets.cs — bucketed permutation array: O(T) min, O(|Δ|) update, uniform k-th pick (step 6)
+- Solvers/Cpu/CpuSweepSolvers.cs — CPU-List, CPU-Bitmask (one full sweep per collapse); BitmaskTables, ListDomains + SupportMarks (ADR-007)
 - Solvers/Cpu/CpuAc3Solvers.cs — CPU-List-AC3, CPU-Bitmask-AC3 (queue propagation)
 - Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
@@ -29,7 +31,7 @@
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
 - TileTablesTests.cs — parity vs verbatim legacy preprocessing, symmetry, masks, no asset mutation, choice rule
-- SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement; ValidatorTests; TestProblems helper
+- SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement, list==bitmask twin maps (AC3, AC4); SelectionStructureTests; ValidatorTests; TestProblems helper
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets (asserts); patch layer-range test; WavefrontTests (initial propagation, long chains, uniform argmin, >2^18 cells)
 - RandomTests.cs + RandomCheck.compute — RNG reference values, uniformity, bit-exact C# == HLSL cross-check
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables (SyntheticProblems helper): AC4 zero-support bans, forced-tile contradiction; GpuChoiceTests (WfcChoose.hlsl == ChooseWeighted)
