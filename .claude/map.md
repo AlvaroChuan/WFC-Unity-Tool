@@ -25,7 +25,6 @@
 - GPU/Shaders/*.compute — WFC_shader (patch list), WFC_shaderBitmask, WFC_shaderAC3Bitmask, WFC_shaderWaveFrontAC3
 - GPU/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom (WfcHash/WfcKey/WfcMix/WfcRange), included by every kernel
 - Editor/WfcGeneratorBaseEditor.cs — inspector buttons + last-run summary for every front-end
-- Cell3D.cs, Cell3D.prefab, CellMat.mat — legacy, now unused
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
 - TileTablesTests.cs — parity vs verbatim legacy preprocessing, symmetry, masks, no asset mutation, choice rule

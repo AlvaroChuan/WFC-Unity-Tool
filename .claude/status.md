@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-07_
+_Last updated: 2026-12-16_
 
 ## Current goal
 Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU and GPU WFC variants comparable under one benchmark protocol (PhD evaluation). Phase B (GPU optimisation) comes after.
@@ -17,17 +17,20 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   - GPU wavefront: `selectionStep` (host counter) + cell; noise still 6 bits (see notes).
   - `ChooseWeighted(domain, uint r)` uses `Range` (multiply-high), so the GPU can reproduce it exactly once weights follow ADR-006.
   115/115 EditMode tests pass, incl. bit-exact C# == HLSL cross-check on RTX 4080 / D3D11.
+- In-Editor check passed (user, 2026-12-16): SampleScene CPU + GPU components work after the refactor.
+  Legacy Cell3D.cs / Cell3D.prefab / CellMat.mat deleted (no references).
+- Project upgraded to Unity 6.7 LTS (f1bc7de); HotReload added (32d49ed).
 
 ## In progress
-- In-Editor check still pending (user): open SampleScene, run one CPU and one GPU component (risk points: AC3-Bitmask
-  class rename, GPU `solidTile` → `floorTile` via FormerlySerializedAs). Then delete Cell3D.cs/.prefab/CellMat.mat.
+- Nothing. Cell3D deletion is staged, not committed.
 
 ## Next
-1. Step 5: correctness fixes (list below), each verified by tests.
-2. Step 6: fair CPU baselines; Step 7: benchmark harness (`BenchmarkSuite`).
+1. Re-run the EditMode suite on Unity 6.7 to confirm the upgrade changed nothing.
+2. Step 5: correctness fixes (list below), each verified by tests.
+3. Step 6: fair CPU baselines; Step 7: benchmark harness (`BenchmarkSuite`).
 
 ## Blockers / notes
-- Run tests: Unity 6000.0.60f1 batch mode `-runTests -testPlatform EditMode -assemblyNames WFC.Core.Tests` (Editor closed);
+- Run tests: Unity 6.7 LTS (was 6000.0.60f1; update the Editor path) batch mode `-runTests -testPlatform EditMode -assemblyNames WFC.Core.Tests` (Editor closed);
   revert ProjectSettings/ProjectVersion.txt afterwards (batch mode rewrites the revision hash). Full suite ≈ 46 s + startup.
 - Known legacy bugs (step 5). Latent with current tilesets = no invalid maps, but they distort costs:
   - wavefront: no initial propagation from floor/ceiling → extra full restarts;
@@ -38,4 +41,3 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   - GPU-Patch-List: unused option slots are 0 not -1; RestartCells writes options 0..49 regardless of tile count;
   - AC4: CollapseTo doesn't check the target is possible; tiles without neighbours in a direction not banned at init;
   - GPU weights `max(1,p)` vs ADR-006 (CPU `ChooseWeighted` is the reference; GPU must match it exactly).
-- Cell3D.cs / Cell3D.prefab / CellMat.mat are unused now; delete after user confirms the scene works.
