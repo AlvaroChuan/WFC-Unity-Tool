@@ -24,7 +24,10 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 
 ## In progress
 - Step 5, fixing in order (one commit each, tests in CorrectnessTests.cs):
-  1. AC4 initial zero-support bans + CollapseTo/emptied-domain contradiction — DONE.
+  1. AC4 initial zero-support bans + CollapseTo/emptied-domain contradiction — DONE (ff780c1).
+  2. GPU-Patch-List option slots (-1 past TileCount on host + RestartCells, `totalTiles` uniform) — DONE. Latent on
+     D3D11 (OOB reads return 0; fake options only raise entropy): GPU results identical before/after.
+     GpuSolverTests.ProducesValidMaps now asserts all 200 runs valid (was log-only).
 
 ## Next
 1. Step 5: correctness fixes (list below), each verified by tests.
@@ -41,5 +44,4 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
     caps at 262,144 cells. Fix idea: two-pass argmin (key = entropy|24-bit noise, then min index among equal keys);
   - wavefront: IsEnqueued duplicate race; 200-pass propagation cap;
   - patch drivers regenerate the ceiling layer (masked: tilesets only allow EMPTY above the top terrain layer);
-  - GPU-Patch-List: unused option slots are 0 not -1; RestartCells writes options 0..49 regardless of tile count;
   - GPU weights `max(1,p)` vs ADR-006 (CPU `ChooseWeighted` is the reference; GPU must match it exactly).

@@ -45,6 +45,7 @@ struct Tile3DStruct
 
 // Values from de C# code
 uint gridDimensionsX, gridDimensionsY, gridDimensionsZ;
+uint totalTiles;    // tile variants in tileObjects; option slots >= totalTiles hold -1
 uint seed;          // run seed (shared RNG, WfcRandom.hlsl)
 uint dispatchIndex; // dispatches so far in the run
 uint3 offset;
@@ -324,10 +325,11 @@ void RestartCells()
         {
             uint index = cellsToCheck[i].x + (cellsToCheck[i].z * gridDimensionsX) + (cellsToCheck[i].y * gridDimensionsX * gridDimensionsZ);
             output[index].colapsed = 0;
-            output[index].entropy = MAX_NEIGHBOURS;
+            // Step 5 fix: only real tiles are options (legacy wrote 0..49 and read past tileObjects).
+            output[index].entropy = totalTiles;
             for(int j = 0; j < MAX_NEIGHBOURS; j++)
             {
-                output[index].tileOptions[j] = j;
+                output[index].tileOptions[j] = j < (int)totalTiles ? j : -1;
             }
         }
     }

@@ -10,8 +10,7 @@ using WFC.Solvers.Gpu;
 namespace WFC.Core.Tests
 {
     /// <summary>
-    /// GPU variants after the step-2 port (behaviour unchanged, design 001). The legacy bugs listed in status.md are
-    /// latent with the repository tilesets (they cause extra restarts, not invalid maps), so validity is asserted.
+    /// GPU variants (design 001). Every run on every repository tileset must succeed with a valid map.
     /// </summary>
     public class GpuSolverTests
     {
@@ -92,8 +91,9 @@ namespace WFC.Core.Tests
                     lines.Add($"  {ts,-7} valid {tsValid}/10  adjacency={adj} boundary={bnd} unassigned={una} attempts={attempts} localRetries={retries}");
                 }
             }
-            Debug.Log($"[{variant}] 12x5x12, 10 seeds per tileset: {valid}/{runs} valid\n" + string.Join("\n", lines));
-            Assert.Pass();
+            string report = $"[{variant}] 12x5x12, 10 seeds per tileset: {valid}/{runs} valid\n" + string.Join("\n", lines);
+            Debug.Log(report);
+            Assert.AreEqual(runs, valid, report);
         }
     }
 }

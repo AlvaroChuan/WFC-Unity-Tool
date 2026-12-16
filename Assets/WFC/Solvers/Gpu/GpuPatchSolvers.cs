@@ -110,6 +110,8 @@ namespace WFC.Solvers.Gpu
 
         public GpuPatchListSolver(ComputeShader shader) : base(shader) { }
 
+        protected override void SetExtraParams() => Shader.SetInt("totalTiles", T.TileCount);
+
         public override bool CanSolve(WfcProblem problem, out string reason)
         {
             if (problem.Tables.TileCount > Max) { reason = $"{problem.Tables.TileCount} tiles > {Max} (fixed-size option arrays)"; return false; }
@@ -148,9 +150,9 @@ namespace WFC.Solvers.Gpu
             var cells = new Cell3DStruct[P.CellCount];
             for (int c = 0; c < cells.Length; c++)
             {
-                var s = new Cell3DStruct { colapsed = 0, entropy = Max };
-                // Legacy: options 0..n-1, remaining slots left at 0 (not -1). Kept until step 5.
-                for (int j = 0; j < T.TileCount; j++) s.tileOptions[j] = j;
+                var s = new Cell3DStruct { colapsed = 0, entropy = T.TileCount };
+                // Options 0..n-1, unused slots -1 (step 5 fix: legacy left them at 0, i.e. repeated tile 0).
+                for (int j = 0; j < Max; j++) s.tileOptions[j] = j < T.TileCount ? j : -1;
                 int f = P.ForcedTile(c);
                 if (f >= 0)
                 {
