@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -179,37 +178,54 @@ namespace WFC.Core.Tests
             AssertValidRuns(new WfcProblem(t, 1000, 1, 1), 2);
         }
 
-        /// <summary>Runs the argmin kernels on a host-made grid; returns (selected cell, its entropy) per selection step.</summary>
+        /// <summary>Runs the in-kernel argmin (Kernel_TestSelect) on a host-made grid; returns (selected cell, its entropy) per step.</summary>
         static (uint cell, uint entropy)[] Select(uint[] entropies, uint seed, int steps)
         {
             ComputeShader s = Shader();
             int n = entropies.Length;
-            var cells = new GpuStructs.Cell3DStructBitmask[n];
-            for (int i = 0; i < n; i++) cells[i] = new GpuStructs.Cell3DStructBitmask { entropy = entropies[i], selectedTile = -1 };
-            var outBuf = new ComputeBuffer(n, Marshal.SizeOf(typeof(GpuStructs.Cell3DStructBitmask)));
-            var minBuf = new ComputeBuffer(2, sizeof(uint));
+            var masks = new uint[n * 2];
+            for (int i = 0; i < n; i++)
+            {
+                ulong m = entropies[i] >= 64 ? ulong.MaxValue : (1UL << (int)entropies[i]) - 1; // entropy = popcount
+                masks[i * 2] = (uint)m;
+                masks[i * 2 + 1] = (uint)(m >> 32);
+            }
+            var maskBuf = new ComputeBuffer(n, sizeof(uint) * 2);
+            var chosenBuf = new ComputeBuffer(n, sizeof(int));
+            var outBuf = new ComputeBuffer(steps, sizeof(uint) * 2);
             var result = new (uint, uint)[steps];
             try
             {
-                outBuf.SetData(cells);
-                int kReset = s.FindKernel("Kernel_ResetGlobalMin"), kMin = s.FindKernel("Kernel_MinEntropy"), kIdx = s.FindKernel("Kernel_MinIndex");
-                s.SetBuffer(kReset, "GlobalMin", minBuf);
-                foreach (int k in new[] { kMin, kIdx }) { s.SetBuffer(k, "GlobalMin", minBuf); s.SetBuffer(k, "output", outBuf); }
+                maskBuf.SetData(masks);
+                chosenBuf.SetData(Enumerable.Repeat(-1, n).ToArray());
+                int k = s.FindKernel("Kernel_TestSelect");
+                s.SetBuffer(k, "Masks", maskBuf);
+                s.SetBuffer(k, "Chosen", chosenBuf);
+                s.SetBuffer(k, "TestOut", outBuf);
                 s.SetInt("totalCells", n);
                 s.SetInt("seed", unchecked((int)seed));
-                var min = new uint[2];
-                for (int step = 0; step < steps; step++)
-                {
-                    s.SetInt("selectionStep", step);
-                    s.Dispatch(kReset, 1, 1, 1);
-                    s.Dispatch(kMin, (n + 63) / 64, 1, 1);
-                    s.Dispatch(kIdx, (n + 63) / 64, 1, 1);
-                    minBuf.GetData(min);
-                    result[step] = (min[1], min[0] >> 24);
-                }
+                s.SetInt("testSteps", steps);
+                s.Dispatch(k, 1, 1, 1);
+                var raw = new uint[steps * 2];
+                outBuf.GetData(raw);
+                for (int step = 0; step < steps; step++) result[step] = (raw[step * 2], raw[step * 2 + 1]);
             }
-            finally { outBuf.Release(); minBuf.Release(); }
+            finally { maskBuf.Release(); chosenBuf.Release(); outBuf.Release(); }
             return result;
+        }
+
+        /// <summary>ADR-011: the solve loop runs on the GPU; the host syncs once per dispatch, not per collapse.</summary>
+        [Test]
+        public void SyncsOncePerDispatchNotPerCollapse()
+        {
+            WfcProblem p = TestProblems.Problem("Mercum", 16, 6, 16);
+            using (var solver = new GpuWavefrontSolver(Shader()))
+            {
+                WfcResult r = solver.Solve(p, 3, Budget);
+                Assert.AreEqual(SolveStatus.Success, r.Status, r.Message);
+                Assert.AreEqual(r.Stats.GpuDispatches, r.Stats.HostSyncs);
+                Assert.Less(r.Stats.HostSyncs, 10 + 2 * r.Stats.Attempts, $"collapses={r.Stats.Collapses}");
+            }
         }
 
         /// <summary>Ties must be broken uniformly: no bias towards low cell indices (legacy: 6-bit noise, lowest index wins).</summary>

@@ -1,354 +1,245 @@
-#pragma kernel Kernel_InitializeGrid
-#pragma kernel Kernel_ResetGlobalMin
-#pragma kernel Kernel_MinEntropy
-#pragma kernel Kernel_MinIndex
-#pragma kernel Kernel_SeedQueue
-#pragma kernel Kernel_ResetQueueA
-#pragma kernel Kernel_Collapse
-#pragma kernel Kernel_PrepareA
-#pragma kernel Kernel_PropagateA
-#pragma kernel Kernel_PrepareB
-#pragma kernel Kernel_PropagateB
+#pragma kernel Kernel_Solve
+#pragma kernel Kernel_TestSelect
 
-// GPU-Wavefront-AC3 (design 001). Step 5 fixes: initial propagation from forced cells (Kernel_SeedQueue), two-pass argmin
-// (entropy|24-bit noise, then lowest index among equal keys; no 18-bit index cap), queue membership by generation stamps
-// (no set/clear race, no duplicates, no lost re-checks), early stop of propagation after a contradiction.
+// GPU-Wavefront-AC3, persistent form: the whole solve loop (argmin, collapse, AC-3 propagation to a fixed point) runs
+// inside ONE thread group, synchronised with group barriers instead of host round trips. The host dispatches once and
+// reads State back once; it only re-dispatches when the kernel yields (collapseLimit reached, so one dispatch never
+// runs long enough to trip the driver watchdog) or after a contradiction (new attempt).
+// Same decisions as the removed multi-dispatch version (commit 73d969a): selection key = entropy (8 bits) | tie-break noise (24 bits) keyed by
+// (seed, TieBreak, step, cell), lowest index among equal keys; tile choice keyed by (seed, TileChoice, step, cell);
+// step = selection number in the run (across attempts). AC-3 reaches the same unique fixed point, so maps are identical.
+
 #include "WfcRandom.hlsl"
 
-struct Cell3DStructBitmask
-{
-    uint collapsed;
-    uint entropy;
-    uint2 possibleMask;
-    int selectedTile;
-};
+#define THREADS 1024
+#define MAX_TILES 64
+#define NO_KEY 0xFFFFFFFFu
 
-struct Tile3DStructBitmask
-{
-    int probability;
-    float3 rotation;
-    uint2 validUp;
-    uint2 validDown;
-    uint2 validLeft;
-    uint2 validRight;
-    uint2 validAbove;
-    uint2 validBelow;
-};
+uint totalCells, totalTiles, gridDimensionsX, gridDimensionsY, gridDimensionsZ;
+uint seed;
+uint startAttempt;  // 1 = reset the grid and propagate from the forced cells first
+uint collapseLimit; // collapses in this dispatch before yielding to the host
+uint testSteps;     // Kernel_TestSelect only
 
-uint gridDimensionsX, gridDimensionsY, gridDimensionsZ;
-uint totalCells;
-int totalTiles;
-uint seed; // run seed (shared RNG, WfcRandom.hlsl)
-uint selectionStep; // selection number in the run, set by the host before each argmin
+StructuredBuffer<uint2> AllowedTable; // [t * 6 + d] = tiles allowed in direction d of tile t (TileTables.AllowedMask)
+StructuredBuffer<int> TileWeights;
+StructuredBuffer<uint2> InitMasks;    // initial domain per cell (forced cells: a single bit)
+StructuredBuffer<int> InitChosen;     // forced tile per cell, or -1
+RWStructuredBuffer<uint2> Masks;      // current domain per cell
+RWStructuredBuffer<int> Chosen;       // collapsed tile per cell, or -1
+RWStructuredBuffer<uint> Stamp;       // generation of the last queue the cell was appended to
+RWStructuredBuffer<uint> Queue;       // two queues: [0, totalCells) and [totalCells, 2 * totalCells)
+RWStructuredBuffer<uint> State;       // see ST_*; persists across dispatches and attempts
+RWStructuredBuffer<uint2> TestOut;    // Kernel_TestSelect: (cell, entropy) per step
 
-StructuredBuffer<Tile3DStructBitmask> tileObjects;
-// Tile choice (ADR-006), shared with every kernel; mirror of TileTables.ChooseWeighted.
-#define WFC_WEIGHT(t) tileObjects[t].probability
+#define ST_STATUS 0     // 0 = yielded, 1 = success, 2 = contradiction
+#define ST_SELECTION 1  // next selection step
+#define ST_COLLAPSES 2
+#define ST_REVISIONS 3  // cell revisions (PropagationSteps)
+#define ST_GENERATION 4
+
+groupshared uint2 gsAllowed[MAX_TILES * 6];
+groupshared int gsWeight[MAX_TILES];
+#define WFC_WEIGHT(t) gsWeight[t]
 #include "WfcChoose.hlsl"
 
-RWStructuredBuffer<Cell3DStructBitmask> output;
+groupshared uint gsCount[2];
+groupshared uint gsFail;
+groupshared uint gsGeneration;
+groupshared uint gsMinKey, gsMinIndex;
+groupshared uint gsRevisions;
 
-RWStructuredBuffer<uint> QueueA;
-RWStructuredBuffer<uint> QueueB;
-RWStructuredBuffer<uint> QueueCountA;
-RWStructuredBuffer<uint> QueueCountB;
-RWStructuredBuffer<uint> DispatchArgs;
-RWStructuredBuffer<uint> GlobalMin;      // [0] = min selection key, [1] = min cell index holding that key
-// Queue membership: EnqueuedStamp[c] = generation of the last queue c was appended to. Generation[0] = generation of the
-// queue being processed; propagation appends to generation + 1. A cell is appended at most once per queue, and a cell
-// being processed is re-appended whenever a neighbour shrinks in the same pass (nothing is ever cleared concurrently).
-RWStructuredBuffer<uint> EnqueuedStamp;
-RWStructuredBuffer<uint> Generation;
-RWStructuredBuffer<uint> Incompatibilities;
+// Direction order (Direction.cs): Up=Z+, Down=Z-, Right=X+, Left=X-, Above=Y+, Below=Y-.
+static const int3 Offsets[6] = { int3(0, 0, 1), int3(0, 0, -1), int3(1, 0, 0), int3(-1, 0, 0), int3(0, 1, 0), int3(0, -1, 0) };
+static const uint Opposite[6] = { 1, 0, 3, 2, 5, 4 };
 
-// --- Helper Functions ---
-uint3 IndexToCoord(uint index) {
-    uint x = index % gridDimensionsX;
-    uint y = (index / (gridDimensionsX * gridDimensionsZ)) % gridDimensionsY;
-    uint z = (index / gridDimensionsX) % gridDimensionsZ;
-    return uint3(x,y,z);
+int Neighbour(uint index, uint d)
+{
+    int x = (int)(index % gridDimensionsX);
+    int z = (int)((index / gridDimensionsX) % gridDimensionsZ);
+    int y = (int)(index / (gridDimensionsX * gridDimensionsZ));
+    int3 n = int3(x, y, z) + Offsets[d];
+    if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= (int)gridDimensionsX || n.y >= (int)gridDimensionsY || n.z >= (int)gridDimensionsZ) return -1;
+    return n.x + n.z * (int)gridDimensionsX + n.y * (int)(gridDimensionsX * gridDimensionsZ);
 }
 
-uint CoordToIndex(uint x, uint y, uint z) {
-    return x + (z * gridDimensionsX) + (y * gridDimensionsX * gridDimensionsZ);
+// Tiles allowed in direction dir of any tile still possible in mask (iterates set bits only).
+uint2 Support(uint2 mask, uint dir)
+{
+    uint2 s = uint2(0, 0);
+    uint m = mask.x;
+    while (m != 0) { uint t = firstbitlow(m); m &= m - 1; s |= gsAllowed[t * 6 + dir]; }
+    m = mask.y;
+    while (m != 0) { uint t = firstbitlow(m); m &= m - 1; s |= gsAllowed[(t + 32) * 6 + dir]; }
+    return s;
 }
 
-// Check neighbors and return true if mask shrunk
-bool CheckNeighbours(uint index) {
-    if(output[index].collapsed == 1) return false;
-
-    uint3 coord = IndexToCoord(index);
-    uint x = coord.x; uint y = coord.y; uint z = coord.z;
-
-    uint2 currentMask = output[index].possibleMask;
-    uint2 originalMask = currentMask;
-
-    // Up neighbour (z + 1)
-    if(z < gridDimensionsZ - 1)
-    {
-        uint nIndex = CoordToIndex(x, y, z + 1);
-        uint2 nMask = output[nIndex].possibleMask;
-        uint2 valid = uint2(0, 0);
-        for(int t = 0; t < 32; t++) {
-            if ((nMask.x & (1u << t)) != 0) valid |= tileObjects[t].validDown;
-            if ((nMask.y & (1u << t)) != 0 && (t + 32) < totalTiles) valid |= tileObjects[t+32].validDown;
-        }
-        currentMask &= valid;
-    }
-
-    // Down neighbour (z - 1)
-    if(z > 0)
-    {
-        uint nIndex = CoordToIndex(x, y, z - 1);
-        uint2 nMask = output[nIndex].possibleMask;
-        uint2 valid = uint2(0, 0);
-        for(int t = 0; t < 32; t++) {
-            if ((nMask.x & (1u << t)) != 0) valid |= tileObjects[t].validUp;
-            if ((nMask.y & (1u << t)) != 0 && (t + 32) < totalTiles) valid |= tileObjects[t+32].validUp;
-        }
-        currentMask &= valid;
-    }
-
-    // Right neighbour (x + 1)
-    if(x < gridDimensionsX - 1)
-    {
-        uint nIndex = CoordToIndex(x + 1, y, z);
-        uint2 nMask = output[nIndex].possibleMask;
-        uint2 valid = uint2(0, 0);
-        for(int t = 0; t < 32; t++) {
-            if ((nMask.x & (1u << t)) != 0) valid |= tileObjects[t].validLeft;
-            if ((nMask.y & (1u << t)) != 0 && (t + 32) < totalTiles) valid |= tileObjects[t+32].validLeft;
-        }
-        currentMask &= valid;
-    }
-
-    // Left neighbour (x - 1)
-    if(x > 0)
-    {
-        uint nIndex = CoordToIndex(x - 1, y, z);
-        uint2 nMask = output[nIndex].possibleMask;
-        uint2 valid = uint2(0, 0);
-        for(int t = 0; t < 32; t++) {
-            if ((nMask.x & (1u << t)) != 0) valid |= tileObjects[t].validRight;
-            if ((nMask.y & (1u << t)) != 0 && (t + 32) < totalTiles) valid |= tileObjects[t+32].validRight;
-        }
-        currentMask &= valid;
-    }
-
-    // Above neighbour (y + 1)
-    if(y < gridDimensionsY - 1)
-    {
-        uint nIndex = CoordToIndex(x, y + 1, z);
-        uint2 nMask = output[nIndex].possibleMask;
-        uint2 valid = uint2(0, 0);
-        for(int t = 0; t < 32; t++) {
-            if ((nMask.x & (1u << t)) != 0) valid |= tileObjects[t].validBelow;
-            if ((nMask.y & (1u << t)) != 0 && (t + 32) < totalTiles) valid |= tileObjects[t+32].validBelow;
-        }
-        currentMask &= valid;
-    }
-
-    // Below neighbour (y - 1)
-    if(y > 0)
-    {
-        uint nIndex = CoordToIndex(x, y - 1, z);
-        uint2 nMask = output[nIndex].possibleMask;
-        uint2 valid = uint2(0, 0);
-        for(int t = 0; t < 32; t++) {
-            if ((nMask.x & (1u << t)) != 0) valid |= tileObjects[t].validAbove;
-            if ((nMask.y & (1u << t)) != 0 && (t + 32) < totalTiles) valid |= tileObjects[t+32].validAbove;
-        }
-        currentMask &= valid;
-    }
-
-    if (currentMask.x == originalMask.x && currentMask.y == originalMask.y) {
-        return false;
-    }
-
-    output[index].possibleMask = currentMask;
-    output[index].entropy = countbits(currentMask.x) + countbits(currentMask.y);
-    return true;
-}
-
-// Queue Enqueue Logic
-bool Claim(uint index) {
-    if(output[index].collapsed == 1) return false;
-    uint stamp = Generation[0] + 1;
+void Enqueue(uint index, uint q, uint stamp)
+{
+    if (Chosen[index] >= 0) return;
     uint original;
-    InterlockedMax(EnqueuedStamp[index], stamp, original);
-    return original < stamp;
+    InterlockedMax(Stamp[index], stamp, original);
+    if (original >= stamp) return;
+    uint slot;
+    InterlockedAdd(gsCount[q], 1, slot);
+    Queue[q * totalCells + slot] = index;
 }
 
-void TryEnqueueA(uint index) {
-    if(!Claim(index)) return;
-    uint qIndex;
-    InterlockedAdd(QueueCountA[0], 1, qIndex);
-    QueueA[qIndex] = index;
-}
-
-void TryEnqueueB(uint index) {
-    if(!Claim(index)) return;
-    uint qIndex;
-    InterlockedAdd(QueueCountB[0], 1, qIndex);
-    QueueB[qIndex] = index;
-}
-
-void EnqueueNeighborsA(uint index) {
-    uint3 coord = IndexToCoord(index);
-    if(coord.x > 0) TryEnqueueA(CoordToIndex(coord.x-1, coord.y, coord.z));
-    if(coord.x < gridDimensionsX-1) TryEnqueueA(CoordToIndex(coord.x+1, coord.y, coord.z));
-    if(coord.y > 0) TryEnqueueA(CoordToIndex(coord.x, coord.y-1, coord.z));
-    if(coord.y < gridDimensionsY-1) TryEnqueueA(CoordToIndex(coord.x, coord.y+1, coord.z));
-    if(coord.z > 0) TryEnqueueA(CoordToIndex(coord.x, coord.y, coord.z-1));
-    if(coord.z < gridDimensionsZ-1) TryEnqueueA(CoordToIndex(coord.x, coord.y, coord.z+1));
-}
-
-void EnqueueNeighborsB(uint index) {
-    uint3 coord = IndexToCoord(index);
-    if(coord.x > 0) TryEnqueueB(CoordToIndex(coord.x-1, coord.y, coord.z));
-    if(coord.x < gridDimensionsX-1) TryEnqueueB(CoordToIndex(coord.x+1, coord.y, coord.z));
-    if(coord.y > 0) TryEnqueueB(CoordToIndex(coord.x, coord.y-1, coord.z));
-    if(coord.y < gridDimensionsY-1) TryEnqueueB(CoordToIndex(coord.x, coord.y+1, coord.z));
-    if(coord.z > 0) TryEnqueueB(CoordToIndex(coord.x, coord.y, coord.z-1));
-    if(coord.z < gridDimensionsZ-1) TryEnqueueB(CoordToIndex(coord.x, coord.y, coord.z+1));
-}
-
-// Selection key: [entropy: 8 bits] | [noise: 24 bits]. Noise from the shared RNG keyed by (seed, step, cell).
-uint SelectionKey(uint index, uint entropy) {
-    return (entropy << 24) | (WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), selectionStep), index) >> 8);
-}
-
-// --- Kernels ---
-
-[numthreads(64,1,1)]
-void Kernel_InitializeGrid(uint3 id : SV_DispatchThreadID) {
-    if(id.x >= totalCells) return;
-    
-    EnqueuedStamp[id.x] = 0;
-    if (output[id.x].collapsed == 1) return; // Ignore CPU pre-collapsed floors
-
-    uint2 fullMask = uint2(0, 0);
-    for (int t = 0; t < totalTiles; t++) {
-        if (t < 32) fullMask.x |= (1u << t);
-        else fullMask.y |= (1u << (t - 32));
+void EnqueueNeighbours(uint index, uint q, uint stamp)
+{
+    for (uint d = 0; d < 6; d++)
+    {
+        int n = Neighbour(index, d);
+        if (n >= 0) Enqueue((uint)n, q, stamp);
     }
-    output[id.x].possibleMask = fullMask;
-    output[id.x].entropy = totalTiles;
-    output[id.x].selectedTile = -1;
 }
 
-[numthreads(1,1,1)]
-void Kernel_ResetGlobalMin(uint3 id : SV_DispatchThreadID) {
-    GlobalMin[0] = 0xFFFFFFFF;
-    GlobalMin[1] = 0xFFFFFFFF;
-}
-
-[numthreads(64,1,1)]
-void Kernel_MinEntropy(uint3 id : SV_DispatchThreadID) {
-    if(id.x >= totalCells) return;
-    if(output[id.x].collapsed == 1) return;
-    uint e = output[id.x].entropy;
-    if(e > 0) InterlockedMin(GlobalMin[0], SelectionKey(id.x, e));
-}
-
-// Second argmin pass: lowest index among the cells holding the minimum key (ties of 24-bit noise are ~2^-24 rare).
-[numthreads(64,1,1)]
-void Kernel_MinIndex(uint3 id : SV_DispatchThreadID) {
-    if(id.x >= totalCells) return;
-    if(output[id.x].collapsed == 1) return;
-    uint e = output[id.x].entropy;
-    if(e > 0 && SelectionKey(id.x, e) == GlobalMin[0]) InterlockedMin(GlobalMin[1], id.x);
-}
-
-// Initial propagation: every forced (pre-collapsed) cell enqueues its free neighbours.
-[numthreads(64,1,1)]
-void Kernel_SeedQueue(uint3 id : SV_DispatchThreadID) {
-    if(id.x >= totalCells) return;
-    if(output[id.x].collapsed == 1) EnqueueNeighborsA(id.x);
-}
-
-[numthreads(1,1,1)]
-void Kernel_ResetQueueA(uint3 id : SV_DispatchThreadID) {
-    QueueCountA[0] = 0;
-}
-
-[numthreads(1,1,1)]
-void Kernel_Collapse(uint3 id : SV_DispatchThreadID) {
-    uint minPacked = GlobalMin[0];
-    if(minPacked == 0xFFFFFFFF) return; // Finished
-    
-    uint cellIndex = GlobalMin[1];
-    uint entropy = minPacked >> 24;
-    
-    if (entropy == 0) {
-        InterlockedAdd(Incompatibilities[0], 1);
-        return;
+// Revise one queued cell against its 6 neighbours; on a change, queue its neighbours for the next level.
+void Revise(uint index, uint next, uint stamp, inout uint revisions)
+{
+    if (Chosen[index] >= 0) return;
+    revisions++;
+    uint2 m = Masks[index];
+    uint2 original = m;
+    for (uint d = 0; d < 6; d++)
+    {
+        int n = Neighbour(index, d);
+        if (n >= 0) m &= Support(Masks[(uint)n], Opposite[d]);
     }
+    if (m.x == original.x && m.y == original.y) return;
+    Masks[index] = m;
+    if ((m.x | m.y) == 0) { gsFail = 1; return; }
+    EnqueueNeighbours(index, next, stamp);
+}
 
-    output[cellIndex].collapsed = 1;
-    uint r = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TILECHOICE), selectionStep), cellIndex);
-
-    uint2 mask = output[cellIndex].possibleMask;
-    
-    // ADR-006 rule, ascending tile order (step 5 fix: legacy used max(1, p) and visited tiles 0, 32, 1, 33, ...).
-    int selectedTile = WfcChooseWeightedMask(mask, (uint)totalTiles, r);
-
-    if (selectedTile < 32) {
-        output[cellIndex].possibleMask = uint2(1u << selectedTile, 0);
-    } else {
-        output[cellIndex].possibleMask = uint2(0, 1u << (selectedTile - 32));
+// Level-synchronous AC-3 from queue 0 until no queue is left (or a contradiction). Called by every thread.
+void Propagate(uint tid)
+{
+    uint cur = 0;
+    uint revisions = 0;
+    [loop] while (true)
+    {
+        AllMemoryBarrierWithGroupSync(); // previous level's writes (masks, queue, counts) visible to all
+        uint count = gsCount[cur];
+        bool done = count == 0 || gsFail != 0;
+        GroupMemoryBarrierWithGroupSync(); // every thread has read the control values (FXC: uniform flow before syncs)
+        if (done) break;
+        if (tid == 0) { gsCount[cur ^ 1] = 0; gsGeneration++; }
+        AllMemoryBarrierWithGroupSync();
+        uint stamp = gsGeneration + 1; // cells queued now belong to the next level
+        for (uint i = tid; i < count; i += THREADS)
+            Revise(Queue[cur * totalCells + i], cur ^ 1, stamp, revisions);
+        cur ^= 1;
     }
-    
-    output[cellIndex].selectedTile = selectedTile;
-    output[cellIndex].entropy = 1;
-
-    EnqueueNeighborsA(cellIndex);
+    if (revisions > 0) InterlockedAdd(gsRevisions, revisions);
 }
 
-[numthreads(1,1,1)]
-void Kernel_PrepareA(uint3 id : SV_DispatchThreadID) {
-    uint count = Incompatibilities[0] > 0 ? 0 : QueueCountA[0]; // stop propagating after a contradiction
-    Generation[0] += 1; // now processing queue A; PropagateA appends to the next generation
-    DispatchArgs[0] = (count + 63) / 64; // X thread groups
-    DispatchArgs[1] = 1;
-    DispatchArgs[2] = 1;
-    QueueCountB[0] = 0; // Prepare destination
+// Global argmin over free cells: gsMinKey = min selection key, gsMinIndex = lowest cell holding it. Called by every thread.
+void Select(uint tid, uint step)
+{
+    if (tid == 0) { gsMinKey = NO_KEY; gsMinIndex = NO_KEY; }
+    GroupMemoryBarrierWithGroupSync();
+    uint tieKey = WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), step);
+    uint best = NO_KEY, bestIndex = NO_KEY;
+    for (uint c = tid; c < totalCells; c += THREADS)
+    {
+        if (Chosen[c] >= 0) continue;
+        uint2 m = Masks[c];
+        uint e = countbits(m.x) + countbits(m.y);
+        if (e == 0) continue;
+        uint key = (e << 24) | (WfcMix(tieKey, c) >> 8);
+        if (key < best) { best = key; bestIndex = c; } // ascending c: strict < keeps the lowest index per thread
+    }
+    InterlockedMin(gsMinKey, best);
+    GroupMemoryBarrierWithGroupSync();
+    if (best != NO_KEY && best == gsMinKey) InterlockedMin(gsMinIndex, bestIndex);
+    GroupMemoryBarrierWithGroupSync();
 }
 
-[numthreads(64,1,1)]
-void Kernel_PropagateA(uint3 id : SV_DispatchThreadID) {
-    if(id.x >= QueueCountA[0]) return;
-    uint cellIndex = QueueA[id.x];
-    
-    if(CheckNeighbours(cellIndex)) {
-        if(output[cellIndex].entropy == 0) {
-            InterlockedAdd(Incompatibilities[0], 1);
-        } else {
-            EnqueueNeighborsB(cellIndex);
+void LoadTables(uint tid)
+{
+    for (uint i = tid; i < totalTiles * 6; i += THREADS) gsAllowed[i] = AllowedTable[i];
+    for (uint t = tid; t < totalTiles; t += THREADS) gsWeight[t] = TileWeights[t];
+}
+
+[numthreads(THREADS, 1, 1)]
+void Kernel_Solve(uint tid : SV_GroupIndex)
+{
+    LoadTables(tid);
+    if (tid == 0)
+    {
+        gsGeneration = State[ST_GENERATION];
+        gsCount[0] = 0; gsCount[1] = 0;
+        gsFail = 0;
+        gsRevisions = 0;
+    }
+    AllMemoryBarrierWithGroupSync();
+
+    uint status = 0;
+    uint step = State[ST_SELECTION];
+    uint collapses = 0;
+
+    if (startAttempt != 0)
+    {
+        for (uint c = tid; c < totalCells; c += THREADS)
+        {
+            Masks[c] = InitMasks[c];
+            Chosen[c] = InitChosen[c];
+            Stamp[c] = 0;
         }
+        if (tid == 0) gsGeneration = 0;
+        AllMemoryBarrierWithGroupSync();
+        // Initial propagation: every forced cell queues its free neighbours.
+        for (uint f = tid; f < totalCells; f += THREADS)
+            if (InitChosen[f] >= 0) EnqueueNeighbours(f, 0, 1);
+        Propagate(tid);
+        if (gsFail != 0) status = 2;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    for (uint k = 0; status == 0 && k < collapseLimit; k++)
+    {
+        Select(tid, step);
+        step++;
+        bool finished = gsMinKey == NO_KEY;
+        GroupMemoryBarrierWithGroupSync();
+        if (finished) { status = 1; break; }
+
+        if (tid == 0)
+        {
+            uint cell = gsMinIndex;
+            uint r = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TILECHOICE), step - 1), cell);
+            int tile = WfcChooseWeightedMask(Masks[cell], totalTiles, r);
+            Masks[cell] = tile < 32 ? uint2(1u << tile, 0) : uint2(0, 1u << (tile - 32));
+            Chosen[cell] = tile;
+            gsCount[0] = 0;
+            EnqueueNeighbours(cell, 0, gsGeneration + 1);
+        }
+        collapses++;
+        Propagate(tid);
+        if (gsFail != 0) status = 2;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    AllMemoryBarrierWithGroupSync();
+    if (tid == 0)
+    {
+        State[ST_STATUS] = status;
+        State[ST_SELECTION] = step;
+        State[ST_COLLAPSES] += collapses;
+        State[ST_REVISIONS] += gsRevisions;
+        State[ST_GENERATION] = gsGeneration;
     }
 }
 
-[numthreads(1,1,1)]
-void Kernel_PrepareB(uint3 id : SV_DispatchThreadID) {
-    uint count = Incompatibilities[0] > 0 ? 0 : QueueCountB[0]; // stop propagating after a contradiction
-    Generation[0] += 1; // now processing queue B; PropagateB appends to the next generation
-    DispatchArgs[0] = (count + 63) / 64; // X thread groups
-    DispatchArgs[1] = 1;
-    DispatchArgs[2] = 1;
-    QueueCountA[0] = 0; // Prepare destination
-}
-
-[numthreads(64,1,1)]
-void Kernel_PropagateB(uint3 id : SV_DispatchThreadID) {
-    if(id.x >= QueueCountB[0]) return;
-    uint cellIndex = QueueB[id.x];
-    
-    if(CheckNeighbours(cellIndex)) {
-        if(output[cellIndex].entropy == 0) {
-            InterlockedAdd(Incompatibilities[0], 1);
-        } else {
-            EnqueueNeighborsA(cellIndex);
-        }
+// Test hook: runs Select for testSteps steps on host-made Masks (Chosen = -1); TestOut[s] = (cell, entropy).
+[numthreads(THREADS, 1, 1)]
+void Kernel_TestSelect(uint tid : SV_GroupIndex)
+{
+    for (uint s = 0; s < testSteps; s++)
+    {
+        Select(tid, s);
+        if (tid == 0) TestOut[s] = uint2(gsMinIndex, gsMinKey >> 24);
+        GroupMemoryBarrierWithGroupSync();
     }
 }

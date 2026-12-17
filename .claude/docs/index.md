@@ -14,6 +14,7 @@
 - [ADR-008 CPU-List sweep filters the current domain](adr/ADR-008-list-sweep-filters-current-domain.md) — Accepted — like CPU-Bitmask; identical results, only cost changes
 - [ADR-009 Early stop after consecutive budget hits](adr/ADR-009-early-stop-on-budget-hits.md) — Accepted — k consecutive BudgetExhausted runs skip the rest of a configuration (written as Skipped)
 - [ADR-010 Remove scene front-ends](adr/ADR-010-remove-scene-front-ends.md) — Accepted — the 10 legacy MonoBehaviours are deleted; the WFC Lab is the in-Editor runner
+- [ADR-011 Persistent wavefront kernel](adr/ADR-011-persistent-wavefront-kernel.md) — Accepted — GPU-Wavefront-AC3 runs its whole loop in one thread group: 1-3 syncs per solve, ~18x faster, same maps
 
 ## Reference
 - [Benchmark runbook](reference/benchmark-runbook.md) — configure suites, run in Editor / IL2CPP player, output files, offline aggregation

@@ -23,9 +23,9 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
 - Solvers/Gpu/GpuStructs.cs — blittable structs mirrored in HLSL; GpuBitmaskStructs (tile/cell struct building for bitmask kernels)
 - Solvers/Gpu/GpuPatchSolvers.cs — GPU-Patch-List, GPU-Patch-Bitmask, GPU-Patch-AC3-Bitmask (layered 4x1x4 patches, layer retry)
-- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 (initial propagation, two-pass argmin, generation-stamp queue propagation)
+- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 host driver: one persistent dispatch per solve, re-dispatch on yield/contradiction (ADR-011)
 - Solvers/Gpu/Shaders/PatchList.compute, PatchBitmask.compute, PatchAc3Bitmask.compute — patch kernels (CSMain)
-- Solvers/Gpu/Shaders/WavefrontAc3.compute — wavefront kernels (Init, MinEntropy/MinIndex, SeedQueue, Collapse, Prepare/Propagate A/B)
+- Solvers/Gpu/Shaders/WavefrontAc3.compute — Kernel_Solve (whole loop in one 1024-thread group: argmin, collapse, AC-3 levels) + Kernel_TestSelect (test hook)
 - Solvers/Gpu/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom, included by every kernel
 - Solvers/Gpu/Shaders/WfcChoose.hlsl — ADR-006 tile choice, mirror of TileTables.ChooseWeighted; kernels define WFC_WEIGHT(t) before including
 

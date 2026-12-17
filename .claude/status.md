@@ -57,20 +57,20 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   SolverContract.cs, CpuDomains.cs, GpuStructs.cs split out; __pycache__ untracked. Tag baseline-naive recreated
   (was missing locally and on origin). 138/138 tests pass.
 
+- Persistent wavefront (2026-12-17, ADR-011): GPU-Wavefront-AC3 now runs its whole loop in one 1024-thread group
+  (1-3 dispatches/syncs per solve). Old vs new, Editor RTX 3080, 5 tilesets x 3 seeds, identical maps 30/30:
+  16x8x16 ~310 -> ~16 ms (19x); 32x8x32 ~1,230 -> ~68 ms (18x). Legacy (9accea6) wavefront measured at the same
+  ~310 ms as the replaced version: the "Wavefront got slower" observation came from legacy CPU timings including
+  GameObject creation. Multi-dispatch version removed (last in 73d969a).
+
 ## In progress
 - Nothing.
 
 ## Next
-0. User observation (2026-12-16): timings changed a lot vs before the recent work: AC3 now faster than AC4 (unexpected)
-   and GPU-Wavefront-AC3, formerly faster than AC4, is now much slower. Dig into this first. Leads to check (not yet
-   verified): step 6 changed CPU costs (Bitmask-AC3 68->18 ms vs Bitmask-AC4 114->42 ms at Mercum 32x8x32), so the
-   AC3/AC4 ordering may come from step 6, not the harness; Wavefront step-5 fixes (initial propagation, two-pass argmin,
-   generation-stamp queues, no pass cap) add GPU work and readbacks: 16x8x16 run = 15,042 dispatches, 4,913 host syncs.
-   Strong lead (2026-12-17, verified in code at 9accea6): legacy timed regions were not comparable. Legacy CPU
-   variants instantiated N Cell3D GameObjects per attempt + one tile per collapse inside the stopwatch; legacy
-   Wavefront timed tile preprocessing + Cell3D grid + InstantiateChunk once. New RunStats time pure solving only.
-   Compare per-variant timings at commits before step 5 / step 6 (`baseline-naive`, 63c99d4, 64569ba, 4c482cb) with
-   the Lab on the same problem/seed, and separate setup/solve/readback.
+0. Open-world direction (user goal: fastest WFC, GPU, no main-thread stalls): next is a design doc for batched chunks
+   (one persistent thread group per chunk, AsyncGPUReadback, chunk-border strategy, new metrics: main-thread ms/frame,
+   p99 frame time, chunks/s) plus a Burst/Jobs CPU baseline to beat. Questions pending to the user: chunk size and tile
+   count, CPU-side tile data needed (colliders/navmesh)?, target hardware, live vs ahead-of-time generation.
 1. Investigate GPU-Patch scaling: all 3 patch variants fail at 32x8x32 (layer 1 exhausts 1000 local retries; Editor too).
    GPU-Patch-Bitmask Mercum seed 1: 16->6 retries, 20->19, 24->8, 28->265, 32->1000 (fail). Whole-layer retry => success
    probability falls ~exponentially with layer area. Decide: native behaviour (ADR-003, report as is) or bug /

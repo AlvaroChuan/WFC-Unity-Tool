@@ -1,190 +1,141 @@
-using System.Runtime.InteropServices;
+using System;
+using System.Diagnostics;
 using UnityEngine;
 using WFC.Core;
-using Cell3DStructBitmask = WFC.Solvers.Gpu.GpuStructs.Cell3DStructBitmask;
 
 namespace WFC.Solvers.Gpu
 {
     /// <summary>
-    /// GPU-Wavefront-AC3: port of legacy WaveFunction3DGPUWaveFrontAC3 + WavefrontAc3.compute.
-    /// Each attempt starts with propagation from the forced cells. Per iteration: global argmin (two passes: min of
-    /// entropy|24-bit noise, then min index among equal keys), collapse that one cell, then propagate with ping-pong
-    /// queues (DispatchIndirect) until the queue is empty. Contradiction → full restart.
-    /// Host syncs per collapse: 1 (argmin) + 1 per two propagation levels + 1 (contradiction flag).
-    ///
-    /// Changed from legacy: shared RNG (step 4); tie-break noise and tile choice are keyed by (seed, step, cell), with
-    /// step = selection number in the run (across attempts), set before each argmin. Step 5 fixes: initial propagation
-    /// from floor/ceiling; uniform tie-break and no 18-bit cell cap; queue membership by generation stamps (no
-    /// IsEnqueued set/clear race); no 200-pass propagation cap (it left maps invalid); propagation stops early after a
-    /// contradiction. Collapses = cells collapsed by the kernel; PropagationSteps not counted (GPU-side).
+    /// GPU-Wavefront-AC3 (WavefrontAc3.compute, persistent form; ADR-011): the whole solve loop runs inside one thread
+    /// group, synchronised with group barriers, so a solve costs one dispatch and one host sync in the common case.
+    /// The kernel yields after collapseLimit collapses (the limit adapts so a dispatch stays near TargetDispatchMs,
+    /// well below the driver watchdog) and after a contradiction (the host starts a new attempt: full restart).
+    /// Same decisions as the removed multi-dispatch version (commit 73d969a; selection key, tie-break, tile choice, RNG keys), hence same maps.
     /// </summary>
     public sealed class GpuWavefrontSolver : GpuSolverBase
     {
         public override string Name => "GPU-Wavefront-AC3";
-        private ComputeBuffer tileBuffer, outputBuffer, queueA, queueB, countA, countB, dispatchArgs, globalMin, stamps, generation, incompat;
-        private Cell3DStructBitmask[] initialCells;
-        private int kInit, kResetMin, kMinEntropy, kMinIndex, kSeed, kResetQueueA, kCollapse, kPrepareA, kPropagateA, kPrepareB, kPropagateB;
-        private int groups;
+
+        private const double TargetDispatchMs = 30;
+        private const int StatusYielded = 0, StatusSuccess = 1, StatusContradiction = 2;
+
+        private ComputeBuffer allowed, weights, initMasks, initChosen, masks, chosen, stamp, queue, state;
+        private int kSolve;
+        private int collapseLimit = 1024;
 
         public GpuWavefrontSolver(ComputeShader shader) : base(shader) { }
 
         public override bool CanSolve(WfcProblem problem, out string reason)
         {
             if (!problem.Tables.SupportsMask64) { reason = $"{problem.Tables.TileCount} tiles > 64"; return false; }
-            return base.CanSolve(problem, out reason);
+            if (!base.CanSolve(problem, out reason)) return false;
+            // A kernel that failed to compile dispatches as a no-op: refuse instead of spinning until the budget ends.
+            if (!Shader.HasKernel("Kernel_Solve") || !Shader.IsSupported(Shader.FindKernel("Kernel_Solve")))
+            {
+                reason = "Kernel_Solve is not supported on this device (shader compile error?).";
+                return false;
+            }
+            return true;
         }
 
         protected override void Setup()
         {
-            int n = P.CellCount;
-            var tiles = GpuBitmaskStructs.Tiles(T);
-            initialCells = GpuBitmaskStructs.Cells(P);
-
-            tileBuffer = CreateBuffer(tiles.Length, Marshal.SizeOf(typeof(GpuStructs.Tile3DStructBitmask)));
-            outputBuffer = CreateBuffer(n, Marshal.SizeOf(typeof(Cell3DStructBitmask)));
-            queueA = CreateBuffer(n, sizeof(uint));
-            queueB = CreateBuffer(n, sizeof(uint));
-            countA = CreateBuffer(1, sizeof(uint));
-            countB = CreateBuffer(1, sizeof(uint));
-            dispatchArgs = CreateBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
-            globalMin = CreateBuffer(2, sizeof(uint));
-            stamps = CreateBuffer(n, sizeof(uint));
-            generation = CreateBuffer(1, sizeof(uint));
-            incompat = CreateBuffer(1, sizeof(uint));
-
-            tileBuffer.SetData(tiles);
-            outputBuffer.SetData(initialCells);
-            var zero = new uint[] { 0 };
-            countA.SetData(zero);
-            countB.SetData(zero);
-            incompat.SetData(zero);
-            generation.SetData(zero); // monotonic over the run; stamps are reset to 0 by Kernel_InitializeGrid
-
-            kInit = Shader.FindKernel("Kernel_InitializeGrid");
-            kResetMin = Shader.FindKernel("Kernel_ResetGlobalMin");
-            kMinEntropy = Shader.FindKernel("Kernel_MinEntropy");
-            kMinIndex = Shader.FindKernel("Kernel_MinIndex");
-            kSeed = Shader.FindKernel("Kernel_SeedQueue");
-            kResetQueueA = Shader.FindKernel("Kernel_ResetQueueA");
-            kCollapse = Shader.FindKernel("Kernel_Collapse");
-            kPrepareA = Shader.FindKernel("Kernel_PrepareA");
-            kPropagateA = Shader.FindKernel("Kernel_PropagateA");
-            kPrepareB = Shader.FindKernel("Kernel_PrepareB");
-            kPropagateB = Shader.FindKernel("Kernel_PropagateB");
-
-            foreach (int k in new[] { kInit, kMinEntropy, kMinIndex, kSeed, kCollapse, kPropagateA, kPropagateB })
+            int n = P.CellCount, tc = T.TileCount;
+            var table = new uint[tc * 6 * 2];
+            for (int t = 0; t < tc; t++)
+                for (int d = 0; d < 6; d++)
+                {
+                    ulong m = T.AllowedMask((Direction)d, t);
+                    table[(t * 6 + d) * 2] = (uint)m;
+                    table[(t * 6 + d) * 2 + 1] = (uint)(m >> 32);
+                }
+            var cellMasks = new uint[n * 2];
+            var cellChosen = new int[n];
+            ulong full = T.InitialDomainMask;
+            for (int c = 0; c < n; c++)
             {
-                Shader.SetBuffer(k, "tileObjects", tileBuffer);
-                Shader.SetBuffer(k, "output", outputBuffer);
-                Shader.SetBuffer(k, "EnqueuedStamp", stamps);
-            }
-            foreach (int k in new[] { kSeed, kCollapse, kPrepareA, kPrepareB, kPropagateA, kPropagateB })
-                Shader.SetBuffer(k, "Generation", generation);
-            foreach (int k in new[] { kResetMin, kMinEntropy, kMinIndex, kCollapse })
-                Shader.SetBuffer(k, "GlobalMin", globalMin);
-            Shader.SetBuffer(kCollapse, "Incompatibilities", incompat);
-            foreach (int k in new[] { kSeed, kCollapse })
-            {
-                Shader.SetBuffer(k, "QueueA", queueA);
-                Shader.SetBuffer(k, "QueueCountA", countA);
-            }
-            Shader.SetBuffer(kResetQueueA, "QueueCountA", countA);
-            foreach (int k in new[] { kPrepareA, kPrepareB })
-            {
-                Shader.SetBuffer(k, "QueueCountA", countA);
-                Shader.SetBuffer(k, "QueueCountB", countB);
-                Shader.SetBuffer(k, "DispatchArgs", dispatchArgs);
-                Shader.SetBuffer(k, "Incompatibilities", incompat);
-            }
-            foreach (int k in new[] { kPropagateA, kPropagateB })
-            {
-                Shader.SetBuffer(k, "QueueA", queueA);
-                Shader.SetBuffer(k, "QueueCountA", countA);
-                Shader.SetBuffer(k, "QueueB", queueB);
-                Shader.SetBuffer(k, "QueueCountB", countB);
-                Shader.SetBuffer(k, "Incompatibilities", incompat);
+                int f = P.ForcedTile(c);
+                ulong m = f >= 0 ? 1UL << f : full;
+                cellMasks[c * 2] = (uint)m;
+                cellMasks[c * 2 + 1] = (uint)(m >> 32);
+                cellChosen[c] = f;
             }
 
-            Shader.SetInt("totalTiles", T.TileCount);
+            allowed = CreateBuffer(tc * 6, sizeof(uint) * 2);
+            weights = CreateBuffer(tc, sizeof(int));
+            initMasks = CreateBuffer(n, sizeof(uint) * 2);
+            initChosen = CreateBuffer(n, sizeof(int));
+            masks = CreateBuffer(n, sizeof(uint) * 2);
+            chosen = CreateBuffer(n, sizeof(int));
+            stamp = CreateBuffer(n, sizeof(uint));
+            queue = CreateBuffer(n * 2, sizeof(uint));
+            state = CreateBuffer(8, sizeof(uint));
+
+            allowed.SetData(table);
+            weights.SetData(T.Weights);
+            initMasks.SetData(cellMasks);
+            initChosen.SetData(cellChosen);
+            state.SetData(new uint[8]);
+
+            kSolve = Shader.FindKernel("Kernel_Solve");
+            Shader.SetBuffer(kSolve, "AllowedTable", allowed);
+            Shader.SetBuffer(kSolve, "TileWeights", weights);
+            Shader.SetBuffer(kSolve, "InitMasks", initMasks);
+            Shader.SetBuffer(kSolve, "InitChosen", initChosen);
+            Shader.SetBuffer(kSolve, "Masks", masks);
+            Shader.SetBuffer(kSolve, "Chosen", chosen);
+            Shader.SetBuffer(kSolve, "Stamp", stamp);
+            Shader.SetBuffer(kSolve, "Queue", queue);
+            Shader.SetBuffer(kSolve, "State", state);
+
+            Shader.SetInt("totalTiles", tc);
             Shader.SetInt("totalCells", n);
             Shader.SetInt("gridDimensionsX", P.SizeX);
             Shader.SetInt("gridDimensionsY", P.SizeY);
             Shader.SetInt("gridDimensionsZ", P.SizeZ);
             Shader.SetInt("seed", unchecked((int)Seed));
-
-            groups = Mathf.CeilToInt(n / 64f);
         }
 
         protected override SolveStatus Run()
         {
-            var min = new uint[2];
-            uint selection = 0;
-            bool firstAttempt = true;
-
+            var st = new uint[8];
+            uint lastSelection = 0;
             while (true) // attempts
             {
                 if (OutOfBudget(out SolveStatus stop)) return stop;
                 Stats.Attempts++;
-                if (!firstAttempt)
+                bool start = true;
+                while (true) // dispatches of this attempt
                 {
-                    incompat.SetData(new uint[] { 0 });
-                    outputBuffer.SetData(initialCells);
-                }
-                firstAttempt = false;
+                    Shader.SetInt("startAttempt", start ? 1 : 0);
+                    Shader.SetInt("collapseLimit", collapseLimit);
+                    start = false;
 
-                // Initial state + propagation from the forced (floor/ceiling) cells.
-                Dispatch(kInit, groups, 1, 1);
-                Dispatch(kResetQueueA, 1, 1, 1);
-                Dispatch(kSeed, groups, 1, 1);
-                bool ok = Propagate();
+                    var clock = Stopwatch.StartNew();
+                    Dispatch(kSolve, 1, 1, 1);
+                    Sync(state, st);
+                    double ms = clock.Elapsed.TotalMilliseconds;
 
-                while (ok)
-                {
+                    Stats.Collapses = st[2];
+                    Stats.PropagationSteps = st[3];
+                    if (st[0] == StatusSuccess) return SolveStatus.Success;
+                    if (st[0] == StatusContradiction) { Stats.Contradictions++; break; }
+
+                    // Yielded: the kernel must have made at least one selection, or it did not run.
+                    if (st[1] == lastSelection) throw new InvalidOperationException($"{Name}: dispatch made no progress.");
+                    lastSelection = st[1];
+                    // Keep the next dispatch near the target duration.
+                    double scale = TargetDispatchMs / Math.Max(ms, 0.1);
+                    collapseLimit = (int)Math.Max(16, Math.Min(1 << 20, collapseLimit * Math.Min(scale, 4.0)));
                     if (OutOfBudget(out stop)) return stop;
-
-                    Shader.SetInt("selectionStep", (int)selection++);
-                    Dispatch(kResetMin, 1, 1, 1);
-                    Dispatch(kMinEntropy, groups, 1, 1);
-                    Dispatch(kMinIndex, groups, 1, 1);
-                    Sync(globalMin, min);
-                    if (min[0] == 0xFFFFFFFF) return SolveStatus.Success;
-
-                    Dispatch(kResetQueueA, 1, 1, 1);
-                    Dispatch(kCollapse, 1, 1, 1);
-                    Stats.Collapses++;
-                    ok = Propagate();
                 }
-                Stats.Contradictions++;
             }
-        }
-
-        /// <summary>Process queue A (and the queues it spawns) until empty; false on a contradiction.</summary>
-        private bool Propagate()
-        {
-            var count = new uint[1];
-            var flag = new uint[1];
-            // Masks only shrink, so the queue empties within N * TileCount levels; more means a kernel bug.
-            long maxPasses = (long)P.CellCount * T.TileCount / 2 + 1;
-            for (long pass = 0; ; pass++)
-            {
-                Dispatch(kPrepareA, 1, 1, 1);
-                DispatchIndirect(kPropagateA, dispatchArgs);
-                Dispatch(kPrepareB, 1, 1, 1);
-                DispatchIndirect(kPropagateB, dispatchArgs);
-                Sync(countA, count);
-                if (count[0] == 0) break; // also forced to 0 by the Prepare kernels after a contradiction
-                if (pass >= maxPasses) throw new System.InvalidOperationException($"{Name}: propagation did not converge.");
-            }
-            Sync(incompat, flag);
-            return flag[0] == 0;
         }
 
         protected override int[] ReadResult()
         {
-            var cells = new Cell3DStructBitmask[P.CellCount];
-            outputBuffer.GetData(cells);
-            var ids = new int[cells.Length];
-            for (int c = 0; c < ids.Length; c++) ids[c] = cells[c].collapsed == 1 ? cells[c].selectedTile : -1;
+            var ids = new int[P.CellCount];
+            chosen.GetData(ids);
             return ids;
         }
     }
