@@ -11,7 +11,7 @@ namespace WFC.Benchmark.Editor
     [CustomEditor(typeof(BenchmarkSuite))]
     public sealed class BenchmarkSuiteEditor : UnityEditor.Editor
     {
-        public const string ShaderDir = "Assets/WFC/GPU/Shaders/";
+        public const string ShaderDir = "Assets/WFC/Solvers/Gpu/Shaders/";
 
         private static BenchmarkRun editorRun;
         private static IEnumerator<string> editorSteps;
@@ -42,10 +42,10 @@ namespace WFC.Benchmark.Editor
 
         public static GpuShaders DefaultShaders() => new GpuShaders
         {
-            patchList = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shader.compute"),
-            patchBitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderBitmask.compute"),
-            patchAc3Bitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderAC3Bitmask.compute"),
-            wavefront = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WFC_shaderWaveFrontAC3.compute"),
+            patchList = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "PatchList.compute"),
+            patchBitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "PatchBitmask.compute"),
+            patchAc3Bitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "PatchAc3Bitmask.compute"),
+            wavefront = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3.compute"),
         };
 
         /// <summary>Output folder of the last finished or cancelled Editor run (null before the first one).</summary>

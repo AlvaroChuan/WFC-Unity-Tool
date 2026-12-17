@@ -12,10 +12,10 @@ namespace WFC.Benchmark
     [Serializable]
     public sealed class GpuShaders
     {
-        public ComputeShader patchList;        // WFC_shader.compute
-        public ComputeShader patchBitmask;     // WFC_shaderBitmask.compute
-        public ComputeShader patchAc3Bitmask;  // WFC_shaderAC3Bitmask.compute
-        public ComputeShader wavefront;        // WFC_shaderWaveFrontAC3.compute
+        public ComputeShader patchList;        // PatchList.compute
+        public ComputeShader patchBitmask;     // PatchBitmask.compute
+        public ComputeShader patchAc3Bitmask;  // PatchAc3Bitmask.compute
+        public ComputeShader wavefront;        // WavefrontAc3.compute
     }
 
     /// <summary>

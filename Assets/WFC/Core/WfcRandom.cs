@@ -2,7 +2,7 @@ namespace WFC.Core
 {
     /// <summary>
     /// Shared counter-based RNG (design 001 step 4, ADR-004). Stateless: every random number is a hash of its key, so
-    /// results do not depend on call order or GPU thread scheduling. GPU/Shaders/WfcRandom.hlsl is a line-by-line
+    /// results do not depend on call order or GPU thread scheduling. Solvers/Gpu/Shaders/WfcRandom.hlsl is a line-by-line
     /// mirror; RandomTests cross-checks both.
     ///
     /// Keys are built by chaining: <c>Mix(Mix(Key(seed, purpose), step), cell)</c>.

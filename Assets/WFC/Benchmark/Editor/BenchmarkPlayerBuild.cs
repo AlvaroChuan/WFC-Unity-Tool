@@ -12,7 +12,7 @@ namespace WFC.Benchmark.Editor
     /// <summary>
     /// Builds the standalone benchmark player of ADR-002 in one step: BenchmarkRunner.unity only, Windows x64, IL2CPP,
     /// Release (non-development), output Builds/BenchmarkRunner/WfcBenchmark.exe. The project's scripting backend and IL2CPP
-    /// configuration are restored afterwards, so the Editor and SampleScene builds are unaffected.
+    /// configuration are restored afterwards, so other Editor builds are unaffected.
     /// The suite run by the player is the one assigned in the runner scene; a suite selected in the Project window replaces it.
     /// </summary>
     public static class BenchmarkPlayerBuild

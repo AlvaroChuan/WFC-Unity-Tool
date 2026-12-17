@@ -9,7 +9,7 @@ namespace WFC.Core.Tests
     /// <summary>Shared counter-based RNG (design 001 step 4): reference values, uniformity, and C# == HLSL.</summary>
     public class RandomTests
     {
-        const string CheckShader = "Assets/WFC/Tests/Editor/RandomCheck.compute";
+        const string CheckShader = "Assets/WFC/Tests/Editor/Shaders/RandomCheck.compute";
 
         [Test]
         public void HashMatchesPublishedPcgHash()

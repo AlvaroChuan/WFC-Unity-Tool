@@ -73,7 +73,7 @@ namespace WFC.Core.Tests
     /// <summary>Step 5: every GPU kernel chooses tiles with WfcChoose.hlsl, which must equal TileTables.ChooseWeighted.</summary>
     public class GpuChoiceTests
     {
-        const string CheckShader = "Assets/WFC/Tests/Editor/ChooseCheck.compute";
+        const string CheckShader = "Assets/WFC/Tests/Editor/Shaders/ChooseCheck.compute";
 
         static TileTables Uniform(int n, int[] weights) => TileTables.FromAdjacency(n, (a, d, b) => true, weights);
 
@@ -141,7 +141,7 @@ namespace WFC.Core.Tests
             {
                 int expected = t.ChooseWeighted(masks[i], draws[i]);
                 Assert.AreEqual(expected, results[2 * i], $"mask overload, mask {masks[i]:X16}, r {draws[i]}");
-                if (n <= WFC.Solvers.Gpu.WFCStructs.MAX_NEIGHBOURS)
+                if (n <= WFC.Solvers.Gpu.GpuStructs.MAX_NEIGHBOURS)
                     Assert.AreEqual(expected, results[2 * i + 1], $"list overload, mask {masks[i]:X16}, r {draws[i]}");
             }
         }

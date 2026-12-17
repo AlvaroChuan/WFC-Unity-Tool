@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
 ## Current goal
 Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU and GPU WFC variants comparable under one benchmark protocol (PhD evaluation). Phase B (GPU optimisation) comes after.
@@ -17,8 +17,6 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   - GPU wavefront: `selectionStep` (host counter) + cell; 24-bit tie-break noise (step 5).
   - `ChooseWeighted(domain, uint r)` uses `Range` (multiply-high); GPU mirror in WfcChoose.hlsl.
   115/115 EditMode tests pass, incl. bit-exact C# == HLSL cross-check on RTX 4080 / D3D11.
-- In-Editor check passed (user, 2026-12-16): SampleScene CPU + GPU components work after the refactor.
-  Legacy Cell3D.cs / Cell3D.prefab / CellMat.mat deleted (commit 734a5d8).
 - Step 5 (correctness fixes, one commit each, regression tests in CorrectnessTests.cs / GpuSolverTests.cs):
   1. ff780c1 AC4: ban zero-support tiles at start; impossible collapse / emptied domain = contradiction.
   2. 5cc0acc GPU-Patch-List option slots -1 past TileCount (latent on D3D11). GPU ProducesValidMaps now asserts.
@@ -39,10 +37,10 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   scene, suite inspector with Editor run, build-info hook), Tools/benchmark/aggregate.py, runbook in
   docs/reference/benchmark-runbook.md. Verified: BenchmarkTests (5), runner scene in Play Mode (40 runs, cancel,
   files OK), aggregate.py on that output. 137/137 tests pass.
-- Early stop (ADR-009, uncommitted): `stopAfterBudgetHits` (default 3, 0 = off); k consecutive BudgetExhausted runs
+- Early stop (ADR-009): `stopAfterBudgetHits` (default 3, 0 = off); k consecutive BudgetExhausted runs
   skip the rest of a configuration, written as `Skipped` (unsuccessful, own column in summary.csv / aggregate.py).
   Set to 3 in both suites. Cuts DesignProposalSuite from ≈ 24 h to ≈ 4–5 h (estimate). 138/138 tests pass.
-- WFC Lab window + one-click player build (uncommitted; runbook section 2). Lab verified from CLI: Mercum 16x8x16,
+- WFC Lab window + one-click player build (runbook section 2). Lab verified from CLI: Mercum 16x8x16,
   3 seeds, CPU-Bitmask-AC3 / CPU-List-AC4 / GPU-Wavefront-AC3 all valid, maps side by side, DontSave flags.
   `/BenchmarkResults/` added to .gitignore. DesignProposalSuite kept as is (256x8x256 and 30 seeds confirmed by user).
   Lab layout fixed for resizing (tables scroll horizontally on their own; variant columns adapt to width).
@@ -51,6 +49,13 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   Builds/BenchmarkRunner/BenchmarkResults/QuickSuite_20261216_151143.
 - Project upgraded to Unity 6.7 LTS (6000.7.0f1, f1bc7de); HotReload added (32d49ed).
   115/115 EditMode tests re-run on 6.7: all pass (47.8 s).
+
+- Cleanup (2026-12-17; ADR-010): deleted the 10 legacy scene components + WfcGeneratorBase/GpuGeneratorBase
+  and inspector; SampleScene (22 MB) replaced by empty Assets/Scenes/Lab.unity; 51 unreferenced art/template assets
+  deleted (iterative GUID sweep; tile art kept); shaders moved to Solvers/Gpu/Shaders and renamed (PatchList,
+  PatchBitmask, PatchAc3Bitmask, WavefrontAc3; .meta moved, GUIDs kept); Core flattened; WfcProblem.cs,
+  SolverContract.cs, CpuDomains.cs, GpuStructs.cs split out; __pycache__ untracked. Tag baseline-naive recreated
+  (was missing locally and on origin). 138/138 tests pass.
 
 ## In progress
 - Nothing.
@@ -61,6 +66,9 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
    verified): step 6 changed CPU costs (Bitmask-AC3 68->18 ms vs Bitmask-AC4 114->42 ms at Mercum 32x8x32), so the
    AC3/AC4 ordering may come from step 6, not the harness; Wavefront step-5 fixes (initial propagation, two-pass argmin,
    generation-stamp queues, no pass cap) add GPU work and readbacks: 16x8x16 run = 15,042 dispatches, 4,913 host syncs.
+   Strong lead (2026-12-17, verified in code at 9accea6): legacy timed regions were not comparable. Legacy CPU
+   variants instantiated N Cell3D GameObjects per attempt + one tile per collapse inside the stopwatch; legacy
+   Wavefront timed tile preprocessing + Cell3D grid + InstantiateChunk once. New RunStats time pure solving only.
    Compare per-variant timings at commits before step 5 / step 6 (`baseline-naive`, 63c99d4, 64569ba, 4c482cb) with
    the Lab on the same problem/seed, and separate setup/solve/readback.
 1. Investigate GPU-Patch scaling: all 3 patch variants fail at 32x8x32 (layer 1 exhausts 1000 local retries; Editor too).

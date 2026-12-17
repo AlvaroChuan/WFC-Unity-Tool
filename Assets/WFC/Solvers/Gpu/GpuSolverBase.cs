@@ -125,7 +125,5 @@ namespace WFC.Solvers.Gpu
         }
 
         public virtual void Dispose() => ReleaseBuffers();
-
-        protected static WFCStructs.Uint2 Split(ulong mask) => new WFCStructs.Uint2((uint)mask, (uint)(mask >> 32));
     }
 }

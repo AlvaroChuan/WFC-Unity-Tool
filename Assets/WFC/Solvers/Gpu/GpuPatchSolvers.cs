@@ -2,10 +2,10 @@ using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using WFC.Core;
-using Cell3DStruct = WFC.Solvers.Gpu.WFCStructs.Cell3DStruct;
-using Tile3DStruct = WFC.Solvers.Gpu.WFCStructs.Tile3DStruct;
-using Cell3DStructBitmask = WFC.Solvers.Gpu.WFCStructs.Cell3DStructBitmask;
-using Tile3DStructBitmask = WFC.Solvers.Gpu.WFCStructs.Tile3DStructBitmask;
+using Cell3DStruct = WFC.Solvers.Gpu.GpuStructs.Cell3DStruct;
+using Tile3DStruct = WFC.Solvers.Gpu.GpuStructs.Tile3DStruct;
+using Cell3DStructBitmask = WFC.Solvers.Gpu.GpuStructs.Cell3DStructBitmask;
+using Tile3DStructBitmask = WFC.Solvers.Gpu.GpuStructs.Tile3DStructBitmask;
 
 namespace WFC.Solvers.Gpu
 {
@@ -110,11 +110,11 @@ namespace WFC.Solvers.Gpu
         }
     }
 
-    /// <summary>GPU-Patch-List: legacy WaveFunction3DGPU + WFC_shader.compute (fixed int[50] option lists).</summary>
+    /// <summary>GPU-Patch-List: legacy WaveFunction3DGPU + PatchList.compute (fixed int[50] option lists).</summary>
     public sealed class GpuPatchListSolver : GpuPatchSolverBase<Cell3DStruct, Tile3DStruct>
     {
         public override string Name => "GPU-Patch-List";
-        private const int Max = WFCStructs.MAX_NEIGHBOURS;
+        private const int Max = GpuStructs.MAX_NEIGHBOURS;
 
         public GpuPatchListSolver(ComputeShader shader) : base(shader) { }
 
@@ -194,57 +194,17 @@ namespace WFC.Solvers.Gpu
         protected override void SetExtraParams() => Shader.SetInt("totalTiles", T.TileCount);
     }
 
-    /// <summary>GPU-Patch-Bitmask: legacy WaveFunction3DGPUBitmask + WFC_shaderBitmask.compute.</summary>
+    /// <summary>GPU-Patch-Bitmask: legacy WaveFunction3DGPUBitmask + PatchBitmask.compute.</summary>
     public sealed class GpuPatchBitmaskSolver : GpuPatchBitmaskSolverBase
     {
         public override string Name => "GPU-Patch-Bitmask";
         public GpuPatchBitmaskSolver(ComputeShader shader) : base(shader) { }
     }
 
-    /// <summary>GPU-Patch-AC3-Bitmask: legacy WaveFunction3DGPUAC3Bitmask + WFC_shaderAC3Bitmask.compute.</summary>
+    /// <summary>GPU-Patch-AC3-Bitmask: legacy WaveFunction3DGPUAC3Bitmask + PatchAc3Bitmask.compute.</summary>
     public sealed class GpuPatchAc3BitmaskSolver : GpuPatchBitmaskSolverBase
     {
         public override string Name => "GPU-Patch-AC3-Bitmask";
         public GpuPatchAc3BitmaskSolver(ComputeShader shader) : base(shader) { }
-    }
-
-    /// <summary>Bitmask struct construction shared by the bitmask GPU variants (same content as the legacy drivers).</summary>
-    internal static class GpuBitmaskStructs
-    {
-        public static Tile3DStructBitmask[] Tiles(TileTables t)
-        {
-            var tiles = new Tile3DStructBitmask[t.TileCount];
-            for (int i = 0; i < tiles.Length; i++)
-            {
-                tiles[i] = new Tile3DStructBitmask
-                {
-                    probability = t.Weights[i],
-                    rotation = t.Tiles[i].Rotation,
-                    validUp = Split(t.AllowedMask(Direction.Up, i)),
-                    validDown = Split(t.AllowedMask(Direction.Down, i)),
-                    validRight = Split(t.AllowedMask(Direction.Right, i)),
-                    validLeft = Split(t.AllowedMask(Direction.Left, i)),
-                    validAbove = Split(t.AllowedMask(Direction.Above, i)),
-                    validBelow = Split(t.AllowedMask(Direction.Below, i)),
-                };
-            }
-            return tiles;
-        }
-
-        public static Cell3DStructBitmask[] Cells(WfcProblem p)
-        {
-            var full = Split(p.Tables.InitialDomainMask);
-            var cells = new Cell3DStructBitmask[p.CellCount];
-            for (int c = 0; c < cells.Length; c++)
-            {
-                int f = p.ForcedTile(c);
-                cells[c] = f >= 0
-                    ? new Cell3DStructBitmask { collapsed = 1, entropy = 1, possibleMask = Split(1UL << f), selectedTile = f }
-                    : new Cell3DStructBitmask { collapsed = 0, entropy = (uint)p.Tables.TileCount, possibleMask = full, selectedTile = -1 };
-            }
-            return cells;
-        }
-
-        private static WFCStructs.Uint2 Split(ulong mask) => new WFCStructs.Uint2((uint)mask, (uint)(mask >> 32));
     }
 }

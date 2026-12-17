@@ -79,3 +79,7 @@ crashlytics-build.properties
 
 # WFC benchmark: raw results of Editor runs (copy official results elsewhere)
 /BenchmarkResults/
+
+# Python bytecode
+__pycache__/
+*.pyc

@@ -15,14 +15,14 @@ namespace WFC.Core.Tests
     /// </summary>
     public class GpuSolverTests
     {
-        const string ShaderDir = "Assets/WFC/GPU/Shaders/";
+        const string ShaderDir = "Assets/WFC/Solvers/Gpu/Shaders/";
 
         static readonly (string name, string shader, Func<ComputeShader, IWfcSolver> make)[] Variants =
         {
-            ("GPU-Patch-List", "WFC_shader.compute", s => new GpuPatchListSolver(s)),
-            ("GPU-Patch-Bitmask", "WFC_shaderBitmask.compute", s => new GpuPatchBitmaskSolver(s)),
-            ("GPU-Patch-AC3-Bitmask", "WFC_shaderAC3Bitmask.compute", s => new GpuPatchAc3BitmaskSolver(s)),
-            ("GPU-Wavefront-AC3", "WFC_shaderWaveFrontAC3.compute", s => new GpuWavefrontSolver(s)),
+            ("GPU-Patch-List", "PatchList.compute", s => new GpuPatchListSolver(s)),
+            ("GPU-Patch-Bitmask", "PatchBitmask.compute", s => new GpuPatchBitmaskSolver(s)),
+            ("GPU-Patch-AC3-Bitmask", "PatchAc3Bitmask.compute", s => new GpuPatchAc3BitmaskSolver(s)),
+            ("GPU-Wavefront-AC3", "WavefrontAc3.compute", s => new GpuWavefrontSolver(s)),
         };
 
         static IEnumerable<string> VariantNames() => Variants.Select(v => v.name);
@@ -131,7 +131,7 @@ namespace WFC.Core.Tests
     /// <summary>Step 5 fixes of GPU-Wavefront-AC3 (design 001).</summary>
     public class WavefrontTests
     {
-        const string ShaderPath = "Assets/WFC/GPU/Shaders/WFC_shaderWaveFrontAC3.compute";
+        const string ShaderPath = "Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3.compute";
         static readonly SolveBudget Budget = new SolveBudget { MaxSeconds = 60, MaxAttempts = 50 };
 
         static ComputeShader Shader()
@@ -184,9 +184,9 @@ namespace WFC.Core.Tests
         {
             ComputeShader s = Shader();
             int n = entropies.Length;
-            var cells = new WFCStructs.Cell3DStructBitmask[n];
-            for (int i = 0; i < n; i++) cells[i] = new WFCStructs.Cell3DStructBitmask { entropy = entropies[i], selectedTile = -1 };
-            var outBuf = new ComputeBuffer(n, Marshal.SizeOf(typeof(WFCStructs.Cell3DStructBitmask)));
+            var cells = new GpuStructs.Cell3DStructBitmask[n];
+            for (int i = 0; i < n; i++) cells[i] = new GpuStructs.Cell3DStructBitmask { entropy = entropies[i], selectedTile = -1 };
+            var outBuf = new ComputeBuffer(n, Marshal.SizeOf(typeof(GpuStructs.Cell3DStructBitmask)));
             var minBuf = new ComputeBuffer(2, sizeof(uint));
             var result = new (uint, uint)[steps];
             try

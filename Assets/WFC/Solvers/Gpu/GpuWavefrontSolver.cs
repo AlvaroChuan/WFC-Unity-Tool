@@ -1,12 +1,12 @@
 using System.Runtime.InteropServices;
 using UnityEngine;
 using WFC.Core;
-using Cell3DStructBitmask = WFC.Solvers.Gpu.WFCStructs.Cell3DStructBitmask;
+using Cell3DStructBitmask = WFC.Solvers.Gpu.GpuStructs.Cell3DStructBitmask;
 
 namespace WFC.Solvers.Gpu
 {
     /// <summary>
-    /// GPU-Wavefront-AC3: port of legacy WaveFunction3DGPUWaveFrontAC3 + WFC_shaderWaveFrontAC3.compute.
+    /// GPU-Wavefront-AC3: port of legacy WaveFunction3DGPUWaveFrontAC3 + WavefrontAc3.compute.
     /// Each attempt starts with propagation from the forced cells. Per iteration: global argmin (two passes: min of
     /// entropy|24-bit noise, then min index among equal keys), collapse that one cell, then propagate with ping-pong
     /// queues (DispatchIndirect) until the queue is empty. Contradiction → full restart.
@@ -40,7 +40,7 @@ namespace WFC.Solvers.Gpu
             var tiles = GpuBitmaskStructs.Tiles(T);
             initialCells = GpuBitmaskStructs.Cells(P);
 
-            tileBuffer = CreateBuffer(tiles.Length, Marshal.SizeOf(typeof(WFCStructs.Tile3DStructBitmask)));
+            tileBuffer = CreateBuffer(tiles.Length, Marshal.SizeOf(typeof(GpuStructs.Tile3DStructBitmask)));
             outputBuffer = CreateBuffer(n, Marshal.SizeOf(typeof(Cell3DStructBitmask)));
             queueA = CreateBuffer(n, sizeof(uint));
             queueB = CreateBuffer(n, sizeof(uint));
