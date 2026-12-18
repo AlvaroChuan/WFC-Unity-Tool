@@ -48,6 +48,7 @@ namespace WFC.Benchmark.Editor
             wavefrontMultiDispatch = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3MultiDispatch.compute"),
             wavefront = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3.compute"),
             wavefrontShared = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3Shared.compute"),
+            wavefrontSharedBatched = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3SharedBatched.compute"),
         };
 
         /// <summary>Output folder of the last finished or cancelled Editor run (null before the first one).</summary>

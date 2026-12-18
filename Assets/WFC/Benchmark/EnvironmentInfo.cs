@@ -56,22 +56,29 @@ namespace WFC.Benchmark
 
         public static EnvironmentInfo Capture(BenchmarkSuite suite, string experimentId)
         {
+            EnvironmentInfo e = CaptureMachine(experimentId, suite.name);
+            e.tilesets = suite.EnabledTilesets().Select(t => $"{t.tileset.name} (floor={t.floorTile}, ceiling={t.ceilingTile})").ToArray();
+            e.gridSizes = suite.gridSizes.Select(g => $"{g.x}x{g.y}x{g.z}").ToArray();
+            e.variants = suite.EnabledVariants().ToArray();
+            e.seeds = suite.Seeds();
+            e.warmupSeeds = suite.WarmupSeeds();
+            e.maxSeconds = suite.maxSeconds;
+            e.maxAttempts = suite.maxAttempts;
+            e.stopAfterBudgetHits = suite.stopAfterBudgetHits;
+            e.machineLabel = suite.machineLabel;
+            e.powerPlan = suite.powerPlan;
+            e.notes = suite.notes;
+            return e;
+        }
+
+        /// <summary>Machine, build and commit only; the caller fills the experiment fields (chunk suites, design 002).</summary>
+        public static EnvironmentInfo CaptureMachine(string experimentId, string suiteName)
+        {
             var e = new EnvironmentInfo
             {
                 experimentId = experimentId,
-                suiteName = suite.name,
+                suiteName = suiteName,
                 startedUtc = DateTime.UtcNow.ToString("o"),
-                tilesets = suite.EnabledTilesets().Select(t => $"{t.tileset.name} (floor={t.floorTile}, ceiling={t.ceilingTile})").ToArray(),
-                gridSizes = suite.gridSizes.Select(g => $"{g.x}x{g.y}x{g.z}").ToArray(),
-                variants = suite.EnabledVariants().ToArray(),
-                seeds = suite.Seeds(),
-                warmupSeeds = suite.WarmupSeeds(),
-                maxSeconds = suite.maxSeconds,
-                maxAttempts = suite.maxAttempts,
-                stopAfterBudgetHits = suite.stopAfterBudgetHits,
-                machineLabel = suite.machineLabel,
-                powerPlan = suite.powerPlan,
-                notes = suite.notes,
                 cpu = SystemInfo.processorType,
                 cpuLogicalCores = SystemInfo.processorCount,
                 systemMemoryMB = SystemInfo.systemMemorySize,

@@ -47,10 +47,16 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Benchmark/EnvironmentInfo.cs — machine/build/commit capture (git in Editor, Resources/WfcBuildInfo in players)
 - Benchmark/BenchmarkRunnerBehaviour.cs — runner scene component (auto-run, progress GUI, Esc cancel, quit)
 - Benchmark/BenchmarkRunner.unity — scene to build as the standalone benchmark player
-- Benchmark/Suites/QuickSuite.asset, DesignProposalSuite.asset — shipped suites
+- Benchmark/ChunkSolverRegistry.cs — chunk-world methods (design 002): Seq baselines, Burst, GPU batched (T128/256/512/1024); family, NonBlocking
+- Benchmark/ChunkSuite.cs — ScriptableObject chunk experiment: tilesets, chunk size, world sizes, methods, seeds, budget, streaming settings
+- Benchmark/ChunkBenchmark.cs — ChunkAheadOfTimeRun (worlds.csv, batches.csv, environment.json; Steps/RunToEnd); ChunkEnvironment
+- Benchmark/ChunkStreaming.cs — ChunkStreamingSession (viewer, nearest-first batches, per-frame main-thread ms) + ChunkStreamingBehaviour (play mode; frames.csv, streaming_summary.csv)
+- Benchmark/ChunkStreaming.unity — streaming scene (camera + ChunkStreamingBehaviour using Suites/ChunkSuite.asset)
+- Benchmark/Suites/QuickSuite.asset, DesignProposalSuite.asset, ChunkSuite.asset — shipped suites
 - Benchmark/Editor/BenchmarkSuiteEditor.cs — inspector: run count, checks, sync variants, default shaders, Editor run
 - Benchmark/Editor/BuildInfoHook.cs — bakes git commit into player builds (temp Resources file, git-ignored)
-- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: variants grouped by family; run chosen variants on one problem/seeds, maps side by side in the Scene view (not saved), stats table; run a suite and view its summary.csv
+- Benchmark/Editor/ChunkSuiteEditor.cs — chunk suite inspector: sync methods, default shaders, run ahead of time (Editor), run streaming (Play Mode); Window > WFC > Create Default Chunk Suite
+- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: variants grouped by family; "Chunk world" section (generate + show a world); run chosen variants on one problem/seeds, maps side by side in the Scene view (not saved), stats table; run a suite and view its summary.csv
 - Benchmark/Editor/BenchmarkPlayerBuild.cs — Window > WFC > Build Benchmark Player: runner scene only, Win64 IL2CPP Release -> Builds/BenchmarkRunner/WfcBenchmark.exe; restores backend; BuildFromCommandLine for -executeMethod
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
@@ -60,7 +66,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests (incl. Shared and MultiDispatch == persistent maps)
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
-- ChunkTests.cs — BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
+- ChunkTests.cs — ChunkBenchmarkTests (aot harness files); BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 

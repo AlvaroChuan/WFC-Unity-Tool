@@ -1,0 +1,92 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5fbc5766a5390c644bf49d3a33d2eb5a, type: 3}
+  m_Name: ChunkSuite
+  m_EditorClassIdentifier: WFC.Benchmark::WFC.Benchmark.ChunkSuite
+  tilesets:
+  - tileset: {fileID: 11400000, guid: 98efc17290045ef4f968f5085f9bdecc, type: 2}
+    floorTile: SOLID
+    ceilingTile: EMPTY
+    enabled: 1
+  - tileset: {fileID: 11400000, guid: 6fe144c7dd9ac9147ba15eaea7d3c8c4, type: 2}
+    floorTile: SOLID
+    ceilingTile: EMPTY
+    enabled: 1
+  - tileset: {fileID: 11400000, guid: 1ab8ef2129d73084e850710d06511bea, type: 2}
+    floorTile: SOLID
+    ceilingTile: EMPTY
+    enabled: 1
+  - tileset: {fileID: 11400000, guid: 771bb3e2267f4694c8c44007939b724d, type: 2}
+    floorTile: SOLID
+    ceilingTile: EMPTY
+    enabled: 1
+  - tileset: {fileID: 11400000, guid: 72917451443bf1546a3140bd31c8bc01, type: 2}
+    floorTile: SOLID
+    ceilingTile: EMPTY
+    enabled: 1
+  chunkSize: {x: 16, y: 8, z: 16}
+  shaders:
+    patchList: {fileID: 7200000, guid: 2c41e12bb02a8b645ac70ea28e7d521d, type: 3}
+    patchBitmask: {fileID: 7200000, guid: eb2feed8528e7514abc6031937ce2f96, type: 3}
+    patchAc3Bitmask: {fileID: 7200000, guid: 3d5a94efbef2bb54a8277e0b68ce5fe9, type: 3}
+    wavefrontMultiDispatch: {fileID: 7200000, guid: 7096f32dac76b49439927a7fe52bd528, type: 3}
+    wavefront: {fileID: 7200000, guid: ca4a13e06f966ba498c348af81ff5e91, type: 3}
+    wavefrontShared: {fileID: 7200000, guid: 79317d19489790e4aa3a2aa18f434d5c, type: 3}
+    wavefrontSharedBatched: {fileID: 7200000, guid: 0eb765140388d42479570d5f9ceef074, type: 3}
+  worldSizes:
+  - {x: 4, y: 4}
+  - {x: 8, y: 8}
+  - {x: 16, y: 16}
+  methods:
+  - name: Seq:CPU-Bitmask-AC3
+    enabled: 1
+  - name: CPU-Chunks-Bitmask-AC3-Burst
+    enabled: 1
+  - name: Seq:GPU-Wavefront-AC3-Shared
+    enabled: 1
+  - name: GPU-Chunks-Wavefront-AC3-Shared
+    enabled: 1
+  - name: GPU-Chunks-Wavefront-AC3-Shared-T128
+    enabled: 1
+  - name: GPU-Chunks-Wavefront-AC3-Shared-T512
+    enabled: 1
+  - name: GPU-Chunks-Wavefront-AC3-Shared-T1024
+    enabled: 1
+  seedCount: 5
+  firstSeed: 1
+  warmupRuns: 1
+  maxChunksForSequential: 64
+  maxSeconds: 120
+  maxAttempts: 50
+  streamingMethods:
+  - name: Seq:CPU-Bitmask-AC3
+    enabled: 0
+  - name: CPU-Chunks-Bitmask-AC3-Burst
+    enabled: 1
+  - name: Seq:GPU-Wavefront-AC3-Shared
+    enabled: 0
+  - name: GPU-Chunks-Wavefront-AC3-Shared
+    enabled: 1
+  - name: GPU-Chunks-Wavefront-AC3-Shared-T128
+    enabled: 1
+  - name: GPU-Chunks-Wavefront-AC3-Shared-T512
+    enabled: 1
+  - name: GPU-Chunks-Wavefront-AC3-Shared-T1024
+    enabled: 1
+  viewerSpeed: 2
+  viewRadius: 6
+  maxBatch: 64
+  streamingSeconds: 20
+  streamingWarmupFrames: 30
+  outputFolder: BenchmarkResults
+  machineLabel: 
+  notes: 'Design 002 chunk worlds. Ahead of time: batch 1 (wave 1) = free chunks = clean throughput.'

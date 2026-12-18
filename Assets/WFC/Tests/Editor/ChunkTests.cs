@@ -316,3 +316,47 @@ namespace WFC.Core.Tests
         }
     }
 }
+
+namespace WFC.Core.Tests
+{
+    /// <summary>Design 002 step 6: the ahead-of-time chunk harness writes complete files.</summary>
+    public class ChunkBenchmarkTests
+    {
+        [Test]
+        public void AheadOfTimeRunWritesWorldsAndBatches()
+        {
+            var suite = ScriptableObject.CreateInstance<WFC.Benchmark.ChunkSuite>();
+            suite.name = "ChunkTest";
+            suite.tilesets.Add(new WFC.Benchmark.BenchmarkSuite.TilesetEntry { tileset = Resources.Load<WFC3DMapGenerator.Tileset>("Tilesets/Mercum") });
+            suite.chunkSize = new Vector3Int(8, 5, 8);
+            suite.worldSizes = new List<Vector2Int> { new Vector2Int(2, 2), new Vector2Int(3, 3) };
+            suite.shaders = WFC.Benchmark.Editor.BenchmarkSuiteEditor.DefaultShaders();
+            suite.SyncMethods();
+            suite.seedCount = 2;
+            suite.warmupRuns = 1;
+            suite.maxChunksForSequential = 4; // 3x3 sequential rows must be written as Skipped
+            string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wfc_chunk_test_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var run = new WFC.Benchmark.ChunkAheadOfTimeRun(suite, root);
+                run.RunToEnd();
+                string dir = run.OutputDirectory;
+                var worlds = System.IO.File.ReadAllLines(System.IO.Path.Combine(dir, "worlds.csv"));
+                Assert.AreEqual(string.Join(",", WFC.Benchmark.ChunkAheadOfTimeRun.WorldColumns), worlds[0]);
+                int methods = suite.EnabledMethods().Count();
+                Assert.AreEqual(run.TotalWorlds, worlds.Length - 1);
+                Assert.AreEqual(methods * 2 * 3, run.TotalWorlds);
+                Assert.IsTrue(worlds.Skip(1).All(l => l.Split(',').Length >= WFC.Benchmark.ChunkAheadOfTimeRun.WorldColumns.Length), "column count");
+                Assert.AreEqual(2 * 3, worlds.Count(l => l.Contains(",Skipped,")), "two sequential methods x 3 seeds at 3x3");
+                Assert.IsTrue(worlds.Skip(1).Where(l => l.Contains(",Done,")).All(l => l.Split(',')[19] == "1"), "seams valid");
+                Assert.Greater(System.IO.File.ReadAllLines(System.IO.Path.Combine(dir, "batches.csv")).Length, 1);
+                StringAssert.Contains("cpuLogicalCores", System.IO.File.ReadAllText(System.IO.Path.Combine(dir, "environment.json")));
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(root)) System.IO.Directory.Delete(root, true);
+                UnityEngine.Object.DestroyImmediate(suite);
+            }
+        }
+    }
+}

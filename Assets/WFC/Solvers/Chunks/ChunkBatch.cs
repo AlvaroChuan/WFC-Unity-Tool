@@ -75,13 +75,23 @@ namespace WFC.Solvers.Chunks
         public void Dispose() => solver.Dispose();
     }
 
+    /// <summary>One batch of an ahead-of-time world (design 002: wave 1 = free chunks, the clean throughput number).</summary>
+    public struct BatchRecord
+    {
+        public int Chunks, Succeeded, Unsatisfiable, Failed;
+        public double Ms, MainThreadMs;
+        public int GpuDispatches, HostSyncs;
+    }
+
     /// <summary>Outcome of generating a rectangular world ahead of time.</summary>
     public sealed class WorldResult
     {
         public readonly Dictionary<ChunkCoord, int[]> Tiles = new Dictionary<ChunkCoord, int[]>();       // successful chunks
         public readonly Dictionary<ChunkCoord, WfcResult> Chunks = new Dictionary<ChunkCoord, WfcResult>(); // every chunk
         public int Batches;
-        public int FailedChunks;
+        public int FailedChunks;            // every unsuccessful chunk (Unsatisfiable included)
+        public int UnsatisfiableChunks;
+        public readonly List<BatchRecord> BatchLog = new List<BatchRecord>();
         public double TotalMs;
         public double MainThreadMs;
         public int GpuDispatches, HostSyncs;
@@ -115,8 +125,14 @@ namespace WFC.Solvers.Chunks
                     problems.Add(spec.BuildProblem(c, world.TilesOf));
                     seeds.Add(spec.ChunkSeed(c));
                 }
+                var batchClock = Stopwatch.StartNew();
                 solver.Begin(problems, seeds, budget);
                 while (!solver.Poll()) { }
+                var rec = new BatchRecord
+                {
+                    Chunks = batch.Count, Ms = batchClock.Elapsed.TotalMilliseconds, MainThreadMs = solver.Stats.MainThreadMs,
+                    GpuDispatches = solver.Stats.GpuDispatches, HostSyncs = solver.Stats.HostSyncs,
+                };
                 world.Batches++;
                 world.MainThreadMs += solver.Stats.MainThreadMs;
                 world.GpuDispatches += solver.Stats.GpuDispatches;
@@ -127,10 +143,16 @@ namespace WFC.Solvers.Chunks
                     world.Chunks[batch[i]] = r;
                     world.Attempts += r.Stats.Attempts;
                     world.Collapses += r.Stats.Collapses;
-                    if (r.Success) world.Tiles[batch[i]] = r.TileIds;
-                    else world.FailedChunks++;
+                    if (r.Success) { world.Tiles[batch[i]] = r.TileIds; rec.Succeeded++; }
+                    else
+                    {
+                        world.FailedChunks++;
+                        rec.Failed++;
+                        if (r.Status == SolveStatus.Unsatisfiable) { world.UnsatisfiableChunks++; rec.Unsatisfiable++; }
+                    }
                     pending.Remove(batch[i]);
                 }
+                world.BatchLog.Add(rec);
             }
             world.TotalMs = clock.Elapsed.TotalMilliseconds;
 

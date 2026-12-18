@@ -56,6 +56,7 @@ MonoBehaviour:
     wavefrontMultiDispatch: {fileID: 7200000, guid: 7096f32dac76b49439927a7fe52bd528, type: 3}
     wavefront: {fileID: 7200000, guid: ca4a13e06f966ba498c348af81ff5e91, type: 3}
     wavefrontShared: {fileID: 7200000, guid: 79317d19489790e4aa3a2aa18f434d5c, type: 3}
+    wavefrontSharedBatched: {fileID: 7200000, guid: 0eb765140388d42479570d5f9ceef074, type: 3}
   seedCount: 5
   firstSeed: 1
   explicitSeeds: 

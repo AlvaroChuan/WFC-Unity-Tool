@@ -58,6 +58,9 @@ namespace WFC.Benchmark.Editor
         [SerializeField] private string resultsHeader = "";
         // Suite
         [SerializeField] private BenchmarkSuite suite;
+        [SerializeField] private Vector2Int worldChunks = new Vector2Int(4, 4);
+        [SerializeField] private int chunkMethod = 1;
+        [SerializeField] private string worldReport = "";
         [SerializeField] private string summaryFolder = "";
 
         private GpuShaders shaders;
@@ -114,6 +117,8 @@ namespace WFC.Benchmark.Editor
             DrawRunControls();
             EditorGUILayout.Space();
             DrawResults();
+            EditorGUILayout.Space(12);
+            DrawChunkWorld();
             EditorGUILayout.Space(12);
             DrawSuite();
             EditorGUILayout.EndScrollView();
@@ -266,6 +271,53 @@ namespace WFC.Benchmark.Editor
             EditorGUILayout.EndScrollView();
             EditorGUILayout.LabelField("1st = first measured seed. Hover a status for its message. Editor/Mono numbers: development only.",
                 EditorStyles.wordWrappedMiniLabel);
+        }
+
+        /// <summary>Design 002: a chunked world with the Lab's tileset and seed; chunk size = the Lab's size.</summary>
+        private void DrawChunkWorld()
+        {
+            EditorGUILayout.LabelField("Chunk world (design 002)", EditorStyles.boldLabel);
+            worldChunks = Vector2Int.Max(EditorGUILayout.Vector2IntField("World (chunks X, Z)", worldChunks), Vector2Int.one);
+            string[] names = ChunkSolverRegistry.All.Select(e => e.Name).ToArray();
+            chunkMethod = EditorGUILayout.Popup("Method", Mathf.Clamp(chunkMethod, 0, names.Length - 1), names);
+            using (new EditorGUI.DisabledScope(job != null || tileset == null))
+                if (GUILayout.Button("Generate world")) GenerateWorld(ChunkSolverRegistry.All[chunkMethod]);
+            if (!string.IsNullOrEmpty(worldReport)) EditorGUILayout.HelpBox(worldReport, MessageType.None);
+        }
+
+        private void GenerateWorld(ChunkSolverRegistry.Entry entry)
+        {
+            TileTables tables = TileTables.Build(tileset, BenchmarkRun.FindTile(tileset, floorTile), BenchmarkRun.FindTile(tileset, ceilingTile));
+            var spec = new WFC.Solvers.Chunks.ChunkWorldSpec(tables, size.x, size.y, size.z, unchecked((uint)seed));
+            WFC.Solvers.Chunks.WorldResult w;
+            using (var solver = entry.Create(shaders, false))
+            {
+                if (!solver.CanSolve(spec.BuildProblem(new WFC.Solvers.Chunks.ChunkCoord(0, 0), _ => null), out string why)) { worldReport = "Unsupported: " + why; return; }
+                w = WFC.Solvers.Chunks.ChunkWorldGenerator.GenerateGrid(spec, solver, worldChunks.x, worldChunks.y,
+                    new SolveBudget { MaxSeconds = maxSeconds, MaxAttempts = maxAttempts });
+            }
+            int count = worldChunks.x * worldChunks.y;
+            worldReport = $"{entry.Name}: {count} chunks in {w.Batches} batches, {w.TotalMs:F1} ms ({count / w.TotalMs * 1000:F0} chunks/s), " +
+                          $"failed {w.FailedChunks} (unsatisfiable {w.UnsatisfiableChunks}), seams " +
+                          $"{(w.Validation.AdjacencyViolations == 0 && w.Validation.BoundaryViolations == 0 ? "valid" : "INVALID")}" +
+                          (w.BatchLog.Count > 0 ? $"; wave 1: {w.BatchLog[0].Chunks} chunks in {w.BatchLog[0].Ms:F1} ms" : "");
+            if (!showMaps) return;
+            var (problem, tiles) = spec.Assemble(worldChunks.x, worldChunks.y, w.TilesOf);
+            if (problem.CellCount > maxShownCells) { worldReport += $"\nnot shown: {problem.CellCount:N0} cells > Max cells shown"; return; }
+            ClearMaps();
+            GameObject root = FindRoot(true);
+            var holder = new GameObject("World " + entry.Name);
+            holder.transform.SetParent(root.transform, false);
+            var skip = new HashSet<int>();
+            if (!showBoundary)
+            {
+                if (tables.FloorTile >= 0) skip.Add(tables.FloorTile);
+                if (tables.CeilingTile >= 0) skip.Add(tables.CeilingTile);
+            }
+            MapPresenter.Present(problem, tiles, tileset.tileSize, holder.transform, skip);
+            foreach (Transform t in holder.GetComponentsInChildren<Transform>(true))
+                t.gameObject.hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild;
+            Frame(holder);
         }
 
         private void DrawSuite()

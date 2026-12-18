@@ -18,9 +18,11 @@ namespace WFC.Benchmark
         public ComputeShader wavefrontMultiDispatch; // WavefrontAc3MultiDispatch.compute
         public ComputeShader wavefront;              // WavefrontAc3.compute
         public ComputeShader wavefrontShared;        // WavefrontAc3Shared.compute
+        public ComputeShader wavefrontSharedBatched; // WavefrontAc3SharedBatched.compute (chunk worlds, design 002)
 
         public bool AllAssigned => patchList != null && patchBitmask != null && patchAc3Bitmask != null &&
-                                   wavefrontMultiDispatch != null && wavefront != null && wavefrontShared != null;
+                                   wavefrontMultiDispatch != null && wavefront != null && wavefrontShared != null &&
+                                   wavefrontSharedBatched != null;
     }
 
     /// <summary>
