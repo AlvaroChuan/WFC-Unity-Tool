@@ -36,6 +36,9 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Gpu/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom, included by every kernel
 - Solvers/Gpu/Shaders/WfcChoose.hlsl — ADR-006 tile choice, mirror of TileTables.ChooseWeighted; kernels define WFC_WEIGHT(t) before including
 
+## Assets/WFC/Solvers/Burst (asmdef WFC.Solvers.Burst — Burst + Collections, ADR-014)
+- Solvers/Burst/BurstChunkBatchSolver.cs — CPU-Chunks-Bitmask-AC3-Burst: IChunkBatchSolver; ChunkAc3Job (IJobParallelFor, one chunk per index) mirrors CPU-Bitmask-AC3 exactly (identical maps)
+
 ## Assets/WFC/Benchmark (asmdef WFC.Benchmark, runtime — design 001 step 7; runbook in docs/reference)
 - Benchmark/BenchmarkSuite.cs — ScriptableObject experiment definition (tilesets, sizes, variants, shaders, seeds, warm-ups, budget, early stop (ADR-009), output, notes)
 - Benchmark/SolverRegistry.cs — variant name → factory, family + axes per entry (ADR-012), Families, FamilyOf, IndexOf; GpuShaders (shader slots per GPU variant)
@@ -57,7 +60,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests (incl. Shared and MultiDispatch == persistent maps)
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
-- ChunkTests.cs — GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
+- ChunkTests.cs — BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 

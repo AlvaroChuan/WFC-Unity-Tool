@@ -1,0 +1,19 @@
+{
+    "name": "WFC.Solvers.Burst",
+    "rootNamespace": "WFC.Solvers.Burst",
+    "references": [
+        "WFC.Core",
+        "WFC.Solvers",
+        "Unity.Burst",
+        "Unity.Collections"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

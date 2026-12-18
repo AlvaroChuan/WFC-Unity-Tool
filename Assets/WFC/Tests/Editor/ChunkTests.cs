@@ -268,3 +268,51 @@ namespace WFC.Core.Tests
         }
     }
 }
+
+namespace WFC.Core.Tests
+{
+    /// <summary>Design 002 step 5 (ADR-014): the Burst job gives every chunk the map of CPU-Bitmask-AC3.</summary>
+    public class BurstChunkBatchTests
+    {
+        static readonly SolveBudget Budget = new SolveBudget { MaxSeconds = 60, MaxAttempts = 50 };
+
+        [Test]
+        public void FreeChunksMatchCpuBitmaskAc3([Values(false, true)] bool async)
+        {
+            foreach (string ts in TestProblems.TilesetNames())
+            {
+                TileTables t = TestProblems.Tables(ts);
+                var ps = Enumerable.Range(0, 8).Select(_ => new WfcProblem(t, 12, 6, 12)).ToList();
+                var seeds = Enumerable.Range(1, 8).Select(i => (uint)(i * 31)).ToList();
+                WfcResult[] batch;
+                using (var s = new WFC.Solvers.Burst.BurstChunkBatchSolver(async))
+                {
+                    s.Begin(ps, seeds, Budget);
+                    while (!s.Poll()) System.Threading.Thread.Sleep(1);
+                    batch = s.Results;
+                }
+                using (var cpu = new CpuBitmaskAc3Solver())
+                    for (int i = 0; i < ps.Count; i++)
+                    {
+                        WfcResult r = cpu.Solve(ps[i], seeds[i], Budget);
+                        Assert.AreEqual(r.Status, batch[i].Status, $"{ts} chunk {i}");
+                        CollectionAssert.AreEqual(r.TileIds, batch[i].TileIds, $"{ts} chunk {i}");
+                        Assert.AreEqual(r.Stats.Attempts, batch[i].Stats.Attempts, $"{ts} chunk {i}");
+                        Assert.AreEqual(r.Stats.Collapses, batch[i].Stats.Collapses, $"{ts} chunk {i}");
+                        Assert.AreEqual(r.Stats.PropagationSteps, batch[i].Stats.PropagationSteps, $"{ts} chunk {i}");
+                    }
+            }
+        }
+
+        [Test]
+        public void WorldMatchesSequentialCpuBitmaskAc3([ValueSource(typeof(TestProblems), nameof(TestProblems.TilesetNames))] string tileset)
+        {
+            var spec = new ChunkWorldSpec(TestProblems.Tables(tileset), 8, 5, 8, 9);
+            WorldResult a, b;
+            using (var s = new SequentialChunkSolver(new CpuBitmaskAc3Solver())) a = ChunkWorldGenerator.GenerateGrid(spec, s, 4, 4, Budget);
+            using (var s = new WFC.Solvers.Burst.BurstChunkBatchSolver()) b = ChunkWorldGenerator.GenerateGrid(spec, s, 4, 4, Budget);
+            ChunkTests.AssertSameWorld(a, b);
+            Assert.AreEqual(0, b.Validation.AdjacencyViolations, b.Validation.ToString());
+        }
+    }
+}

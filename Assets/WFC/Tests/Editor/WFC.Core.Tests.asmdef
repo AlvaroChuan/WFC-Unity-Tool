@@ -4,6 +4,7 @@
     "references": [
         "WFC.Core",
         "WFC.Solvers",
+        "WFC.Solvers.Burst",
         "WFC.Benchmark",
         "WFC.Benchmark.Editor",
         "hollowblink.procedural-wfc-3d-map-generator.Runtime",
