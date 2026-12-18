@@ -2,7 +2,7 @@
 
 ## Design
 - [001 Benchmark methodology](design/001-benchmark-methodology.md) — Draft — protocol, metrics and plan to make CPU/GPU WFC variants comparable
-- [002 Batched chunks](design/002-batched-chunks.md) — Approved — open-world chunks with matching seams: GPU batched vs Burst/Jobs CPU, ahead of time and live
+- [002 Batched chunks](design/002-batched-chunks.md) — Implemented (seams blocked) — open-world chunks with matching seams: GPU batched vs Burst/Jobs CPU, ahead of time and live
 
 ## ADR
 - [ADR-001 Data-only solvers](adr/ADR-001-data-only-solvers.md) — Accepted — refactor CPU variants in place; original kept as tag `baseline-naive`
@@ -22,5 +22,5 @@
 
 ## Reference
 - [Wavefront profiling](reference/wavefront-profiling.md) — 2026-12-18 — why one GPU wavefront solve loses to CPU AC3: ~9 cells/level, serial Support loops, O(N²) argmin
-- [Batched chunks findings](reference/batched-chunks.md) — seam failure measurements (checkerboard waves: ~all second-wave chunks unsatisfiable)
+- [Batched chunks findings](reference/batched-chunks.md) — 2026-12-18 — seam failures (~all second-wave chunks unsatisfiable), ahead-of-time throughput (GPU vs Burst), live streaming main-thread cost
 - [Benchmark runbook](reference/benchmark-runbook.md) — configure suites, run in Editor / IL2CPP player, output files, offline aggregation

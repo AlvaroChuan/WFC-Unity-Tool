@@ -69,11 +69,11 @@ MonoBehaviour:
   maxAttempts: 50
   streamingMethods:
   - name: Seq:CPU-Bitmask-AC3
-    enabled: 0
+    enabled: 1
   - name: CPU-Chunks-Bitmask-AC3-Burst
     enabled: 1
   - name: Seq:GPU-Wavefront-AC3-Shared
-    enabled: 0
+    enabled: 1
   - name: GPU-Chunks-Wavefront-AC3-Shared
     enabled: 1
   - name: GPU-Chunks-Wavefront-AC3-Shared-T128
@@ -85,7 +85,7 @@ MonoBehaviour:
   viewerSpeed: 2
   viewRadius: 6
   maxBatch: 64
-  streamingSeconds: 20
+  streamingSeconds: 15
   streamingWarmupFrames: 30
   outputFolder: BenchmarkResults
   machineLabel: 

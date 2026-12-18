@@ -3,7 +3,8 @@
 _Last updated: 2026-12-18_
 
 ## Current goal
-Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU and GPU WFC variants comparable under one benchmark protocol (PhD evaluation). Phase B (GPU optimisation) comes after.
+Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, ahead of time and live. Steps 1-7 done. **Blocked on a user decision: seam strategy** (ADR-013 checkerboard waves make
+~all second-wave chunks unsatisfiable, reference/batched-chunks.md). Phase A of design 001 continues in parallel.
 
 ## Done
 - Step 0: design 001, ADR-001…004, ADR-006 (supersedes ADR-005); tag `baseline-naive` → 9accea6 (local).
@@ -79,26 +80,29 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   v-GPU-Wavefront-AC3-persistent (ab17b58), v-GPU-Wavefront-AC3-lut (5cdcda1), not pushed. 157/157 tests pass
   (incl. MultiDispatch == persistent maps on all tilesets).
 
+- Design 002 steps 1-6 (2026-12-18; commits 3178bd2, 06dbbe0, 6926fb9, 1928dbe, 6d726b4): design 002, ADR-013, ADR-014;
+  border constraints in Core (+ Unsatisfiable status), constraint support in CPU sweep/AC-3 and GPU wavefront(-Shared);
+  Solvers/Chunks (spec, scheduler, sequential adapter, world generator); GPU-Chunks-Wavefront-AC3-Shared (batched kernel,
+  identical maps to -Shared per chunk); CPU-Chunks-Bitmask-AC3-Burst (identical maps to CPU-Bitmask-AC3); chunk
+  benchmarks (ahead of time + live streaming), Lab "Chunk world". Burst + Collections added. 241/241 tests pass.
+
+- Design 002 step 7 (2026-12-18, Editor, laptop; reference/batched-chunks.md): ahead of time (`ChunkSuite_aot_20261218_150106`):
+  wave-1 chunks/s at 128 chunks: Burst 2,631, GPU batched 2,949 (512: 3,011); sustained GPU ≈ 2x Burst (clock ramp-up
+  dominates cold batches). Live streaming A (2 chunks/s) and B (16 chunks/s): batched methods ≤ 0.2 ms main thread per
+  frame vs 12-21 ms sequential; Burst lowest latency; GPU backlog ~21 chunks from readback latency. 243/243 tests pass.
+
 ## In progress
-- Nothing.
+- Nothing (waiting for the seam decision).
 
 ## Next
-000. Next: option 1 (batched chunks, family "GPU batched chunks"), then option 2 (parallel collapses), each kept as its
-   own variant/family (ADR-012). New tags `v-<variant>-<step>` for micro-steps. Push the two tags when the user agrees.
-   Note: DesignProposalSuite now includes MultiDispatch (slow at 256x8x256, early stop applies) and Shared (Unsupported > 2048 cells).
-00. GPU single-solve track concluded (reference doc, steps 1-4). Only step 1 (lookup table) and step 4 (shared-state kernel,
-   ~15 %) helped; the floor is ~10 synchronised phases per sequential collapse. Decision pending with the user:
-   (a) throughput, batched chunks built on GpuWavefrontSharedSolver (recommended next), or (b) parallel collapses
-   (algorithm change, ADR, maps differ). CPU Burst/SIMD ideas wait (user).
-0. Open-world direction (user goal: fastest WFC, GPU, no main-thread stalls): next is a design doc for batched chunks
-   (one persistent thread group per chunk, AsyncGPUReadback, chunk-border strategy, new metrics: main-thread ms/frame,
-   p99 frame time, chunks/s) plus a Burst/Jobs CPU baseline to beat. Questions pending to the user: chunk size and tile
-   count, CPU-side tile data needed (colliders/navmesh)?, target hardware, live vs ahead-of-time generation.
-1. Investigate GPU-Patch scaling: all 3 patch variants fail at 32x8x32 (layer 1 exhausts 1000 local retries; Editor too).
-   GPU-Patch-Bitmask Mercum seed 1: 16->6 retries, 20->19, 24->8, 28->265, 32->1000 (fail). Whole-layer retry => success
-   probability falls ~exponentially with layer area. Decide: native behaviour (ADR-003, report as is) or bug /
-   ADR-006 side effect (compare with tag baseline-naive). Blocks a meaningful DesignProposalSuite run for patch variants.
-2. Real DesignProposalSuite run from the player; Phase A wrap-up (fix grid in design 001), then Phase B.
+0. USER DECISION (seams): pick a strategy for second-wave chunks (design 002 open questions: modify-in-blocks, overlap
+   margin, seams first, or independent + seam re-solve), then a new ADR superseding ADR-013 point 1/3, then implement it
+   as the chunk world's border step (solvers and benchmarks stay as they are).
+1. GPU streaming latency (reference doc, improvement targets): double-buffered batches, one readback, Burst packing.
+2. Official chunk numbers from the player build (ChunkStreaming scene / an aot runner in the player: not built yet).
+3. Option 2 (parallel collapses) as its own family (ADR-012), after the seam decision.
+4. Investigate GPU-Patch scaling (all 3 patch variants fail at 32x8x32; layer retry). Decide native vs bug (ADR-003).
+5. Real DesignProposalSuite run from the player; Phase A wrap-up (fix grid in design 001), then Phase B.
 
 ## Blockers / notes
 - User does not want devlogs for this project: don't ask.

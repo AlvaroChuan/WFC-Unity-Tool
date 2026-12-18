@@ -66,12 +66,13 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests (incl. Shared and MultiDispatch == persistent maps)
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
-- ChunkTests.cs — ChunkBenchmarkTests (aot harness files); BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
+- ChunkTests.cs — ChunkStreamingTests (session bookkeeping, seams); ChunkBenchmarkTests (aot harness files); BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 
 ## Tools
 - Tools/benchmark/aggregate.py — offline statistics from raw results (median/IQR/bootstrap CI, rates, skipped counts, tile JSD)
+- Tools/benchmark/chunk_summary.py — chunk-suite worlds.csv → chunk_summary.csv (medians per tileset/world/method, wave-1 chunks/s); --by-method table
 
 ## Packages/com.hollowblink.procedural-wfc-3d-map-generator (published tool package; only change: #if UNITY_EDITOR guard in WaveFunction3DGPUChunks.cs, user-approved 2026-12-16, needed for player builds)
 - Runtime/Tile3D.cs, Tileset.cs — tile/socket data model; Runtime/Essential Prefabs/SOLID, EMPTY (weight 0)

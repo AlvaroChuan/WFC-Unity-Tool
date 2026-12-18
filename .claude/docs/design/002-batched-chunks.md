@@ -1,6 +1,6 @@
 # 002 — Batched chunks (GPU throughput, open world)
 
-- **Status:** Approved (user, 2026-12-18)
+- **Status:** Implemented (steps 1-7, 2026-12-18); seam strategy blocked, see Open questions
 - **Date:** 2026-12-18
 - **ADRs:** ADR-012 (variants by family), ADR-013 (neighbour-edge borders, scheduling), ADR-014 (Burst/Jobs CPU rival)
 

@@ -29,6 +29,16 @@ How to configure, run and aggregate a WFC benchmark (design 001 step 7, ADR-002)
   (`<exe folder>/BenchmarkResults/...`) and quits. Esc cancels (partial results are kept, `completed: false`).
   The build hook bakes the git commit (and dirty flag) into the player.
 
+## 2b. Chunk worlds (design 002)
+- Suite: `Assets/WFC/Benchmark/Suites/ChunkSuite.asset` (Window > WFC > Create Default Chunk Suite recreates it).
+- Ahead of time: suite inspector > "Run ahead of time in Editor" → `BenchmarkResults/<suite>_aot_<time>/` with
+  `worlds.csv` (one row per world), `batches.csv` (batch 1 = free chunks), `environment.json`. Summarise with
+  `python Tools/benchmark/chunk_summary.py <folder> --by-method`.
+- Live streaming: suite inspector > "Run live streaming" (opens `ChunkStreaming.unity`, enters Play Mode) →
+  `<suite>_stream_<time>/frames.csv`, `streaming_summary.csv`. Settings: viewer speed, view radius, max batch, seconds.
+- The Lab's "Chunk world" section generates and shows one world (chunk size = the Lab's size).
+- No player runner for chunk suites yet: official chunk numbers still need one (status.md).
+
 ## 3. Output (one folder per experiment)
 | File | Content |
 |---|---|

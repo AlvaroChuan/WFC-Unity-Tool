@@ -360,3 +360,40 @@ namespace WFC.Core.Tests
         }
     }
 }
+
+namespace WFC.Core.Tests
+{
+    /// <summary>Design 002 step 6: live-streaming session bookkeeping (sync and async methods).</summary>
+    public class ChunkStreamingTests
+    {
+        [Test]
+        public void SessionCollectsEveryFinishedBatch([Values(false, true)] bool burst)
+        {
+            var suite = ScriptableObject.CreateInstance<WFC.Benchmark.ChunkSuite>();
+            suite.viewerSpeed = 4; suite.viewRadius = 2; suite.maxBatch = 8; suite.maxAttempts = 20; suite.maxSeconds = 30;
+            var spec = new ChunkWorldSpec(TestProblems.Tables("Mercum"), 6, 5, 6, 1);
+            IChunkBatchSolver solver = burst ? new WFC.Solvers.Burst.BurstChunkBatchSolver(true) : (IChunkBatchSolver)new SequentialChunkSolver(new CpuBitmaskAc3Solver());
+            using (solver)
+            {
+                var session = new WFC.Benchmark.ChunkStreamingSession(spec, solver, suite);
+                for (int f = 0; f < 200; f++)
+                {
+                    session.Step(16.0, true);
+                    if (burst) System.Threading.Thread.Sleep(1);
+                }
+                while (solver.IsRunning) { solver.Poll(); System.Threading.Thread.Sleep(1); }
+                Assert.Greater(session.Completed, 20);
+                Assert.AreEqual(session.Completed, session.Frames.Sum(x => x.Finished));
+                Assert.Less(session.Frames[session.Frames.Count - 1].Backlog, 10);
+                // Finished chunks match their finished neighbours: validate their bounding box as one world.
+                int minX = session.Done.Keys.Min(c => c.X), minZ = session.Done.Keys.Min(c => c.Z);
+                int w = session.Done.Keys.Max(c => c.X) - minX + 1, h = session.Done.Keys.Max(c => c.Z) - minZ + 1;
+                var (world, tiles) = spec.Assemble(w, h, c => session.Done.TryGetValue(new ChunkCoord(c.X + minX, c.Z + minZ), out int[] t) ? t : null);
+                ValidationReport v = WfcValidator.Validate(world, tiles);
+                Assert.AreEqual(0, v.AdjacencyViolations, v.ToString());
+                Assert.AreEqual(0, v.BoundaryViolations, v.ToString());
+            }
+            UnityEngine.Object.DestroyImmediate(suite);
+        }
+    }
+}

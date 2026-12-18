@@ -60,23 +60,27 @@ namespace WFC.Benchmark
                 }
         }
 
+        /// <summary>Store the finished batch's chunks; returns how many.</summary>
+        private int Collect()
+        {
+            for (int i = 0; i < running.Count; i++)
+            {
+                WfcResult r = solver.Results[i];
+                if (r.Success) done[running[i]] = r.TileIds;
+                else { failed.Add(running[i]); if (r.Status == SolveStatus.Unsatisfiable) Unsatisfiable++; }
+            }
+            int n = running.Count;
+            running = new List<ChunkCoord>();
+            return n;
+        }
+
         /// <summary>Advance one frame. <paramref name="frameMs"/> = the previous frame's duration; measured = false while warming up.</summary>
         public void Step(double frameMs, bool measured)
         {
             var clock = Stopwatch.StartNew();
             int finished = 0;
             var budget = new SolveBudget { MaxSeconds = suite.maxSeconds, MaxAttempts = suite.maxAttempts };
-            if (solver.IsRunning && solver.Poll())
-            {
-                for (int i = 0; i < running.Count; i++)
-                {
-                    WfcResult r = solver.Results[i];
-                    if (r.Success) done[running[i]] = r.TileIds;
-                    else { failed.Add(running[i]); if (r.Status == SolveStatus.Unsatisfiable) Unsatisfiable++; }
-                }
-                finished = running.Count;
-                running = new List<ChunkCoord>();
-            }
+            if (solver.IsRunning && solver.Poll()) finished += Collect();
             var vx = ViewerX;
             var pending = Required().Where(c => !done.ContainsKey(c) && !failed.Contains(c))
                 .OrderBy(c => (c.X + 0.5 - vx) * (c.X + 0.5 - vx) + (c.Z + 0.5) * (c.Z + 0.5)).ToList();
@@ -85,14 +89,16 @@ namespace WFC.Benchmark
                 running = ChunkScheduler.PickBatch(pending, new List<ChunkCoord>(), suite.maxBatch);
                 var problems = running.Select(c => spec.BuildProblem(c, k => done.TryGetValue(k, out int[] t) ? t : null)).ToList();
                 solver.Begin(problems, running.Select(spec.ChunkSeed).ToList(), budget);
-                solver.Poll(); // sequential baselines finish here; async solvers dispatch / schedule
+                if (solver.Poll()) finished += Collect(); // sequential baselines finish here; async solvers dispatch / schedule
             }
             double mainMs = clock.Elapsed.TotalMilliseconds;
+            int inFlight = solver.IsRunning ? running.Count : 0;
+            int backlog = measured ? Required().Count(c => !done.ContainsKey(c) && !failed.Contains(c)) - inFlight : 0; // after the timed part
             if (measured)
                 Frames.Add(new Frame
                 {
                     Index = Frames.Count, T = time, FrameMs = frameMs, MainMs = mainMs, Finished = finished,
-                    Backlog = pending.Count - (solver.IsRunning ? running.Count : 0), InFlight = solver.IsRunning ? running.Count : 0,
+                    Backlog = backlog, InFlight = inFlight,
                 });
             time += frameMs / 1000.0;
         }
