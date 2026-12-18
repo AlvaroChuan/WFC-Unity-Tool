@@ -22,6 +22,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
 - Solvers/Chunks/ChunkWorld.cs — design 002: ChunkCoord, ChunkWorldSpec (chunk seeds, BuildProblem with border constraints, Assemble for world validation), ChunkScheduler.PickBatch (ADR-013)
 - Solvers/Chunks/ChunkBatch.cs — IChunkBatchSolver (Begin/Poll), BatchStats, SequentialChunkSolver (any IWfcSolver), WorldResult, ChunkWorldGenerator.GenerateGrid
+- Solvers/Gpu/GpuChunkBatchSolver.cs — GPU-Chunks-Wavefront-AC3-Shared (design 002): IChunkBatchSolver, one thread group per chunk; sync (GetData) or async (AsyncGPUReadback) Poll; ThreadsPerChunk 128/256/512/1024
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
 - Solvers/Gpu/GpuStructs.cs — blittable structs mirrored in HLSL; GpuBitmaskStructs (tile/cell struct building for bitmask kernels)
 - Solvers/Gpu/GpuPatchSolvers.cs — GPU-Patch-List, GPU-Patch-Bitmask, GPU-Patch-AC3-Bitmask (layered 4x1x4 patches, layer retry)
@@ -31,6 +32,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Gpu/Shaders/WavefrontAc3.compute — Kernel_Solve (whole loop in one 1024-thread group: argmin, collapse, AC-3 levels) + Kernel_TestSelect / Kernel_TestBarriers (test and profiling hooks); State[5..6] = levels, peak queue
 - Solvers/Gpu/Shaders/WavefrontAc3MultiDispatch.compute — multi-dispatch kernels (InitializeGrid, MinEntropy/MinIndex, Collapse, Prepare/Propagate A/B) for GPU-Wavefront-AC3-MultiDispatch
 - Solvers/Gpu/Shaders/WavefrontAc3Shared.compute — GPU-Wavefront-AC3-Shared: same kernel with all cell state in groupshared (≤ 2048 cells; masks + collapsed/dirty bitsets)
+- Solvers/Gpu/Shaders/WavefrontAc3SharedBatched.compute — batched shared-state kernel: Kernel_Solve128/256/512/1024, per-chunk seed/state, in-kernel restarts; same maps as -Shared per chunk
 - Solvers/Gpu/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom, included by every kernel
 - Solvers/Gpu/Shaders/WfcChoose.hlsl — ADR-006 tile choice, mirror of TileTables.ChooseWeighted; kernels define WFC_WEIGHT(t) before including
 
@@ -55,7 +57,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests (incl. Shared and MultiDispatch == persistent maps)
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
-- ChunkTests.cs — border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
+- ChunkTests.cs — GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 

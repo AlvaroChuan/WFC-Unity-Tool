@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using WFC.Core;
 using WFC.Solvers.Chunks;
 using WFC.Solvers.Cpu;
@@ -202,6 +203,68 @@ namespace WFC.Core.Tests
                 Assert.AreEqual(kv.Value.Status, b.Chunks[kv.Key].Status, kv.Key.ToString());
                 if (kv.Value.Success) CollectionAssert.AreEqual(kv.Value.TileIds, b.Chunks[kv.Key].TileIds, kv.Key.ToString());
             }
+        }
+    }
+}
+
+namespace WFC.Core.Tests
+{
+    /// <summary>Design 002 step 4: the batched GPU solver gives every chunk the map of GPU-Wavefront-AC3-Shared.</summary>
+    public class GpuChunkBatchTests
+    {
+        static readonly SolveBudget Budget = new SolveBudget { MaxSeconds = 60, MaxAttempts = 50 };
+
+        static ComputeShader Batched() => AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3SharedBatched.compute");
+        static ComputeShader Single() => AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3Shared.compute");
+
+        [OneTimeSetUp]
+        public void RequireCompute()
+        {
+            if (!SystemInfo.supportsComputeShaders) Assert.Ignore("No compute shader support.");
+        }
+
+        static WfcResult[] RunBatch(GpuChunkBatchSolver s, IReadOnlyList<WfcProblem> ps, IReadOnlyList<uint> seeds)
+        {
+            s.Begin(ps, seeds, Budget);
+            while (!s.Poll()) AsyncGPUReadback.WaitAllRequests();
+            return s.Results;
+        }
+
+        [Test]
+        public void FreeChunksMatchTheSingleChunkSolver(
+            [Values(128, 256, 512, 1024)] int threads, [Values(false, true)] bool async, [Values(16, 4096)] int collapseLimit)
+        {
+            foreach (string ts in new[] { "Mercum", "Phobos" })
+            {
+                TileTables t = TestProblems.Tables(ts);
+                var ps = Enumerable.Range(0, 6).Select(_ => new WfcProblem(t, 16, 8, 16)).ToList();
+                var seeds = Enumerable.Range(1, 6).Select(i => (uint)(i * 977)).ToList();
+                WfcResult[] batch;
+                using (var s = new GpuChunkBatchSolver(Batched(), threads, async) { CollapseLimit = collapseLimit, TargetDispatchMs = 1e9 })
+                    batch = RunBatch(s, ps, seeds);
+                using (var single = new GpuWavefrontSharedSolver(Single()))
+                    for (int i = 0; i < ps.Count; i++)
+                    {
+                        WfcResult r = single.Solve(ps[i], seeds[i], Budget);
+                        Assert.AreEqual(r.Status, batch[i].Status, $"{ts} chunk {i}: {batch[i].Message}");
+                        CollectionAssert.AreEqual(r.TileIds, batch[i].TileIds, $"{ts} chunk {i}");
+                        Assert.AreEqual(r.Stats.Attempts, batch[i].Stats.Attempts, $"{ts} chunk {i}");
+                        Assert.AreEqual(r.Stats.Collapses, batch[i].Stats.Collapses, $"{ts} chunk {i}");
+                    }
+            }
+        }
+
+        /// <summary>Whole worlds (constrained chunks, unsatisfiable ones, restarts): same as Seq:GPU-Wavefront-AC3-Shared.</summary>
+        [Test]
+        public void WorldMatchesTheSequentialSharedSolver([ValueSource(typeof(TestProblems), nameof(TestProblems.TilesetNames))] string tileset)
+        {
+            var spec = new ChunkWorldSpec(TestProblems.Tables(tileset), 8, 5, 8, 3);
+            WorldResult a, b;
+            using (var s = new SequentialChunkSolver(new GpuWavefrontSharedSolver(Single()))) a = ChunkWorldGenerator.GenerateGrid(spec, s, 4, 4, Budget);
+            using (var s = new GpuChunkBatchSolver(Batched())) b = ChunkWorldGenerator.GenerateGrid(spec, s, 4, 4, Budget);
+            ChunkTests.AssertSameWorld(a, b);
+            Assert.AreEqual(2, b.Batches);
+            Assert.AreEqual(0, b.Validation.AdjacencyViolations, b.Validation.ToString());
         }
     }
 }
