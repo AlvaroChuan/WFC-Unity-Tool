@@ -2,6 +2,7 @@
 
 ## Design
 - [001 Benchmark methodology](design/001-benchmark-methodology.md) — Draft — protocol, metrics and plan to make CPU/GPU WFC variants comparable
+- [002 Batched chunks](design/002-batched-chunks.md) — Approved — open-world chunks with matching seams: GPU batched vs Burst/Jobs CPU, ahead of time and live
 
 ## ADR
 - [ADR-001 Data-only solvers](adr/ADR-001-data-only-solvers.md) — Accepted — refactor CPU variants in place; original kept as tag `baseline-naive`
@@ -16,6 +17,8 @@
 - [ADR-010 Remove scene front-ends](adr/ADR-010-remove-scene-front-ends.md) — Accepted — the 10 legacy MonoBehaviours are deleted; the WFC Lab is the in-Editor runner
 - [ADR-011 Persistent wavefront kernel](adr/ADR-011-persistent-wavefront-kernel.md) — Accepted — GPU-Wavefront-AC3 runs its whole loop in one thread group: 1-3 syncs per solve, ~18x faster, same maps (multi-dispatch removal superseded by ADR-012)
 - [ADR-012 Keep major versions as variants](adr/ADR-012-keep-major-versions-as-variants.md) — Accepted — model/algorithm changes become registered variants, grouped by family; micro-steps get git tags
+- [ADR-013 Chunk borders from neighbour edges](adr/ADR-013-chunk-borders-neighbour-edges.md) — Accepted — face cells narrowed by finished neighbours; neighbours never run together; failures reported, not repaired
+- [ADR-014 Burst/Jobs CPU rival](adr/ADR-014-burst-jobs-cpu-rival.md) — Accepted — add Burst + Collections; CPU-Bitmask-AC3 as a parallel Burst job, identical maps
 
 ## Reference
 - [Wavefront profiling](reference/wavefront-profiling.md) — 2026-12-18 — why one GPU wavefront solve loses to CPU AC3: ~9 cells/level, serial Support loops, O(N²) argmin
