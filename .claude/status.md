@@ -92,12 +92,13 @@ Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, a
   frame vs 12-21 ms sequential; Burst lowest latency; GPU backlog ~21 chunks from readback latency. 243/243 tests pass.
 
 ## In progress
-- Nothing (waiting for the seam decision).
+- Nothing. Design 002 is blocked on the seam research (design 003).
 
 ## Next
-0. USER DECISION (seams): pick a strategy for second-wave chunks (design 002 open questions: modify-in-blocks, overlap
-   margin, seams first, or independent + seam re-solve), then a new ADR superseding ADR-013 point 1/3, then implement it
-   as the chunk world's border step (solvers and benchmarks stay as they are).
+0. Seam research, design 003 (requirements from the user, 2026-12-18: order-independent, changes only out of view and
+   cheap, any tileset or automatic tileset diagnosis, never fails if possible). Start in a fresh session:
+   R0 literature (reference/seam-strategies.md), R1 tileset 2x2-corner analysis, R2 cheap experiments; stop and show
+   the user before R3 (implementation), then an ADR superseding ADR-013.
 1. GPU streaming latency (reference doc, improvement targets): double-buffered batches, one readback, Burst packing.
 2. Official chunk numbers from the player build (ChunkStreaming scene / an aot runner in the player: not built yet).
 3. Option 2 (parallel collapses) as its own family (ADR-012), after the seam decision.

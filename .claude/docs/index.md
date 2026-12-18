@@ -3,6 +3,7 @@
 ## Design
 - [001 Benchmark methodology](design/001-benchmark-methodology.md) — Draft — protocol, metrics and plan to make CPU/GPU WFC variants comparable
 - [002 Batched chunks](design/002-batched-chunks.md) — Implemented (seams blocked) — open-world chunks with matching seams: GPU batched vs Burst/Jobs CPU, ahead of time and live
+- [003 Seam strategies research](design/003-seam-strategies-research.md) — Draft — requirements, candidate approaches and research plan (R0-R4) for always-matching chunk seams
 
 ## ADR
 - [ADR-001 Data-only solvers](adr/ADR-001-data-only-solvers.md) — Accepted — refactor CPU variants in place; original kept as tag `baseline-naive`
