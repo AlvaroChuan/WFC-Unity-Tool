@@ -101,16 +101,18 @@ Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, a
   with real-content fallback; Nested WFC needs a fixed origin and ≤ 2 fixed sides). Synthesis: every scheme that never
   fails re-solves only inside a border known to have a completion and keeps old content on failure.
 
+- Design 003 R2 (2026-12-18; reference/seam-strategies.md, Tests/Editor/SeamExperiments.cs): four-colour waves fail
+  ~1/3 of wave-4 chunks; refilling a block inside a valid world 750/750 first attempt; BorisTheBrave 4-layer blocks
+  over an auto-found flat background: every block succeeds with 10 attempts, 0 % background left, ~4x one pass.
+
 ## In progress
-- Nothing. Next is R2 (needs a fresh session or a go-ahead).
+- Waiting for the user's decision on R3 (layered blocks as the seam strategy).
 
 ## Next
 0. Seam research, design 003 (requirements from the user, 2026-12-18: order-independent, changes only out of view and
-   cheap, any tileset or automatic tileset diagnosis, never fails if possible). R2 experiments (reference/seam-strategies.md
-   synthesis): (1) 4-colour waves (R1 predicts wave 4 ~100 % fail, waves 2-3 fine); (2) refill a cleared block whose
-   border has a known completion (old content): greedy AC-3 failure rate vs block size; (3) bounded backtracking needed
-   to make (2) never fail; (4) Boris 4-layer cost with our chunk sizes. Stop and show the user before R3, then an ADR
-   superseding ADR-013.
+   cheap, any tileset or automatic tileset diagnosis, never fails if possible). R0-R2 done. R3 (after user go-ahead):
+   layered blocks as a border strategy in ChunkWorldGenerator on the batched GPU/Burst solvers, benchmark, then an ADR
+   superseding ADR-013. Bounded backtracking not needed so far (no failures with 10 attempts).
 1. GPU streaming latency (reference doc, improvement targets): double-buffered batches, one readback, Burst packing.
 2. Official chunk numbers from the player build (ChunkStreaming scene / an aot runner in the player: not built yet).
 3. Option 2 (parallel collapses) as its own family (ADR-012), after the seam decision.

@@ -1,6 +1,6 @@
 # Seam strategies: research notes (design 003)
 
-Design: ../design/003-seam-strategies-research.md. Sections: R0 literature, R1 tileset analysis, synthesis.
+Design: ../design/003-seam-strategies-research.md. Sections: R0 literature, synthesis, R1 tileset analysis, R2 experiments.
 
 ## R0 — Literature (2026-12-18)
 Gathered by Gemini (agy), then the load-bearing claims checked at the source (marked ✔ = read in the source; ✘ = could
@@ -100,3 +100,51 @@ Findings:
    (e.g. it came from a solve that also covered the region, as a discarded halo or a previous valid labelling).
    Candidates C (seams first with halo) and B (modifying in blocks) keep that invariant; plain A (tileset property) is
    only a developer-facing diagnosis here, not a fix for the shipped tilesets.
+
+## R2 — Experiments (2026-12-18, laptop, Editor/Mono, CPU-Bitmask-AC3)
+Code: Explicit tests in `Tests/Editor/SeamExperiments.cs` → `BenchmarkResults/seams/r2_*.csv`. One primitive: re-solve a
+full-height X/Z region with every assigned cell outside it fixed (border constraints, ADR-013 masks); on failure the
+world is left unchanged.
+
+**1. Four-colour waves** (6x6 chunks of 16x8x16, seeds 1-3, 20 attempts; chunks per wave 27):
+
+| Tileset | Wave 1 | Wave 2 | Wave 3 | Wave 4 (all four faces fixed) |
+|---|---|---|---|---|
+| Colis | 27 | 27 | 27 | 18 (8 unsat) |
+| Mercum | 27 | 27 | 27 | 17 (8 unsat) |
+| Phobos | 27 | 25 | 24 | 14 (9 unsat) |
+| Platum | 27 | 27 | 27 | 17 (5 unsat) |
+| Regio | 27 | 27 | 27 | 17 (8 unsat) |
+
+Waves 2-3 see fixed faces on one axis only (no corners) and work (Phobos' few failures are budget, not seams).
+Wave 4 fails ~1/3, far below R1's ~100 % for independent corners: its corner's two neighbours both touched the same
+wave-1 chunk, so this is the "consistent diagonal" 2x2 case (4-6 % gaps per triple, Merrell Eq. 3.11), not the
+independent one (62 %). Better than two waves, still not "never fails".
+
+**2. Refill a block with a known completion** (valid 48x8x48 world, block b x 8 x b at random positions, 30 trials per
+size and tileset, b = 4, 8, 12, 16, 24): **750/750 succeed on the first attempt**, all worlds valid. Not trivial:
+29-42 % of the inner cells change for b ≥ 12 (the rest is mostly air that stays air). A border taken from one valid
+world practically never traps the greedy solver.
+
+**3. BorisTheBrave 4-layer blocks** (96x8x96 world, gap 1, offsets L1 (0,0), L2 (B/2,0), L3 (B/2,B/2), L4 (0,B/2);
+initial background = a flat column found automatically (one self-compatible tile per layer, valid stack); block seed
+from (seed, layer, block); seeds 1-3):
+- With 10 attempts per block: **every block of every layer succeeds** on all tilesets and B = 8 / 16 / 24
+  (≈ 1,900 / 500 / 240 blocks per tileset); worlds always valid; **0 % of columns keep the background** (every column is
+  rewritten at least once; the 0.1-0.7 % flat columns are solver-made flat ground).
+- With 1 attempt: only Phobos fails a few blocks (B = 16: 3/507; B = 24: 5/243); the previous layer's content stays,
+  the world stays valid.
+- Cost: ≈ 400-800 ms per 96x96 world, single thread (≈ 36 chunks of 16x16): ~3-4x one plain solve per chunk,
+  matching the article's "4x". Blocks within a layer are independent → batchable on GPU/Burst like chunks.
+
+**Conclusions for the decision**
+- The layered scheme meets all four requirements in these tests: order-independent (a block depends only on its
+  ancestors and its seed), the world is valid at every step, no filler was left, and no failure with 10 attempts.
+  "Never fails" is empirical, not proven: a failing block keeps the previous layer's (real) content; only a layer-1
+  failure could leave background, and that never happened.
+- Price: ~4x the work of one pass, and the generation horizon must cover the dependency footprint (about 1.5 blocks
+  beyond the view radius) so no visible content changes.
+- Checkerboard variants (2 or 4 colours) cannot meet "never fails" with these tilesets.
+- Next (R3, after the user's go-ahead): layered blocks as a border strategy in ChunkWorldGenerator on top of the
+  batched GPU/Burst solvers (per-cell constraint masks already supported), benchmarked against the current numbers;
+  then the ADR superseding ADR-013.

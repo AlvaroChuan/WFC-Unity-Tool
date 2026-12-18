@@ -69,6 +69,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
 - ChunkTests.cs — ChunkStreamingTests (session bookkeeping, seams); ChunkBenchmarkTests (aot harness files); BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
 - SeamAnalysisTests.cs — SeamAnalysis regression tests; Explicit SeamTilesetDiagnosis (design 003 R1) -> BenchmarkResults/seams/r1_*.csv
+- SeamExperiments.cs — Explicit design 003 R2 experiments (four-colour waves, block refill, BorisTheBrave layered blocks over a flat background) -> BenchmarkResults/seams/r2_*.csv
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 
