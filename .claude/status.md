@@ -91,14 +91,26 @@ Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, a
   dominates cold batches). Live streaming A (2 chunks/s) and B (16 chunks/s): batched methods ≤ 0.2 ms main thread per
   frame vs 12-21 ms sequential; Burst lowest latency; GPU backlog ~21 chunks from readback latency. 243/243 tests pass.
 
+- Design 003 R1 (2026-12-18; reference/seam-strategies.md): Core/SeamAnalysis.cs + Explicit SeamTilesetDiagnosis.
+  Corners explain all ADR-013 failures (predicted 99.97 %); edges (1x2) never fail; tilesets are neither
+  corner-complete (62 % of pairs) nor sub-complete (4-6 % of 2x2 triples); 37-39 missing tiles each (mixed-height
+  corners). So the scheme must keep Merrell's invariant (fixed borders known to have a completion). 246/246 tests pass.
+
+- Design 003 R0 (2026-12-18): literature in reference/seam-strategies.md, key claims checked at the source (Merrell
+  thesis Alg. 3.4 revert + Eq. 3.11 = R1's 2x2 check; BorisTheBrave 4 layers / 12 ancestors / 4x; marian42 2023 patches
+  with real-content fallback; Nested WFC needs a fixed origin and ≤ 2 fixed sides). Synthesis: every scheme that never
+  fails re-solves only inside a border known to have a completion and keeps old content on failure.
+
 ## In progress
-- Nothing. Design 002 is blocked on the seam research (design 003).
+- Nothing. Next is R2 (needs a fresh session or a go-ahead).
 
 ## Next
 0. Seam research, design 003 (requirements from the user, 2026-12-18: order-independent, changes only out of view and
-   cheap, any tileset or automatic tileset diagnosis, never fails if possible). Start in a fresh session:
-   R0 literature (reference/seam-strategies.md), R1 tileset 2x2-corner analysis, R2 cheap experiments; stop and show
-   the user before R3 (implementation), then an ADR superseding ADR-013.
+   cheap, any tileset or automatic tileset diagnosis, never fails if possible). R2 experiments (reference/seam-strategies.md
+   synthesis): (1) 4-colour waves (R1 predicts wave 4 ~100 % fail, waves 2-3 fine); (2) refill a cleared block whose
+   border has a known completion (old content): greedy AC-3 failure rate vs block size; (3) bounded backtracking needed
+   to make (2) never fail; (4) Boris 4-layer cost with our chunk sizes. Stop and show the user before R3, then an ADR
+   superseding ADR-013.
 1. GPU streaming latency (reference doc, improvement targets): double-buffered batches, one readback, Burst packing.
 2. Official chunk numbers from the player build (ChunkStreaming scene / an aot runner in the player: not built yet).
 3. Option 2 (parallel collapses) as its own family (ADR-012), after the seam decision.
@@ -106,6 +118,7 @@ Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, a
 5. Real DesignProposalSuite run from the player; Phase A wrap-up (fix grid in design 001), then Phase B.
 
 ## Blockers / notes
+- agy delegation: plugin tier `pro` maps to a model not on the plan (exit 14); use `--model "Gemini Neon (High)"` until fixed.
 - User does not want devlogs for this project: don't ask.
 - Two machines, switched often: work desktop (RTX 3080) and laptop (RTX 4080 Laptop, i7-13700HX). Numbers from different
   machines are not comparable; final experiments will all run on one PC. Always note the machine next to a number.

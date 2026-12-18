@@ -24,4 +24,5 @@
 ## Reference
 - [Wavefront profiling](reference/wavefront-profiling.md) — 2026-12-18 — why one GPU wavefront solve loses to CPU AC3: ~9 cells/level, serial Support loops, O(N²) argmin
 - [Batched chunks findings](reference/batched-chunks.md) — 2026-12-18 — seam failures (~all second-wave chunks unsatisfiable), ahead-of-time throughput (GPU vs Burst), live streaming main-thread cost
+- [Seam strategies](reference/seam-strategies.md) — 2026-12-18 — design 003 research notes: R0 literature (verified: Merrell, BorisTheBrave, marian42, Nested WFC) + R1 tileset analysis (corners cause all failures; edges safe; not corner- or sub-complete)
 - [Benchmark runbook](reference/benchmark-runbook.md) — configure suites, run in Editor / IL2CPP player, output files, offline aggregation

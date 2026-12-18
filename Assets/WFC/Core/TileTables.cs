@@ -15,6 +15,10 @@ namespace WFC.Core
         public Vector3 Rotation;       // euler rotation applied on instantiation
         public Vector3 PositionOffset;
         public int Weight;             // raw probability; 0 = last resort (ADR-006)
+        /// <summary>Sockets per <see cref="Direction"/> after rotation (null for synthetic tables). Used by SeamAnalysis.</summary>
+        public Tile3D.Socket[] Sockets;
+        /// <summary>Excluded neighbour tile types per horizontal direction after rotation (null for synthetic tables).</summary>
+        public List<string>[] Excluded;
     }
 
     /// <summary>
@@ -205,6 +209,8 @@ namespace WFC.Core
             for (int i = 0; i < n; i++)
             {
                 protos[i].Variant.Index = i;
+                protos[i].Variant.Sockets = protos[i].Sockets;
+                protos[i].Variant.Excluded = protos[i].Excluded;
                 tables.Tiles[i] = protos[i].Variant;
             }
 

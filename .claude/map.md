@@ -5,12 +5,13 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 
 ## Assets/WFC/Core (asmdef WFC.Core — shared, pure data; design 001)
 - Core/Direction.cs — Direction enum (Up=Z+,Down=Z-,Right=X+,Left=X-,Above=Y+,Below=Y-; values are table indices), Opposite/Offset
-- Core/TileTables.cs — TileVariant; TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask/list/flat-array (ADR-006); FromAdjacency(...) synthetic tables for tests
+- Core/TileTables.cs — TileVariant (incl. rotated Sockets/Excluded); TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask/list/flat-array (ADR-006); FromAdjacency(...) synthetic tables for tests
 - Core/WfcProblem.cs — WfcProblem: dims, cell index convention, Neighbour, ForcedTile (floor/ceiling), optional border constraint masks (InitialMask, IsConstrained, HasEmptyInitialDomain; ADR-013)
 - Core/SolverContract.cs — IWfcSolver, SolveBudget, SolveStatus, RunStats (timings + counters), WfcResult
 - Core/WfcRandom.cs — shared counter-based RNG (PCG hash): Hash, Key(seed, purpose), Mix(key, x), Range(r, n); mirrored by Solvers/Gpu/Shaders/WfcRandom.hlsl
 - Core/Bits.cs — PopCount / TrailingZeroCount (branch-free, 64-bit)
 - Core/WfcValidator.cs — validity gate: unassigned / adjacency / boundary violations → ValidationReport
+- Core/SeamAnalysis.cs — design 003 R1 tileset seam diagnosis: CornerPairs/CornerCandidates, Suggest (missing tiles by socket pair, rotations folded), CornerColumn (vertical chain), DiagonalCompletionGaps (2x2), EdgePairs (1x2)
 - Core/MapPresenter.cs — tile ids → scene objects (outside timed region); Clear
 
 ## Assets/WFC/Solvers (asmdef WFC.Solvers — the 12 variants as pure-data IWfcSolver)
@@ -67,6 +68,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
 - ChunkTests.cs — ChunkStreamingTests (session bookkeeping, seams); ChunkBenchmarkTests (aot harness files); BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
+- SeamAnalysisTests.cs — SeamAnalysis regression tests; Explicit SeamTilesetDiagnosis (design 003 R1) -> BenchmarkResults/seams/r1_*.csv
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 

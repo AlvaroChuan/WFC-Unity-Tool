@@ -1,0 +1,102 @@
+# Seam strategies: research notes (design 003)
+
+Design: ../design/003-seam-strategies-research.md. Sections: R0 literature, R1 tileset analysis, synthesis.
+
+## R0 — Literature (2026-12-18)
+Gathered by Gemini (agy), then the load-bearing claims checked at the source (marked ✔ = read in the source; ✘ = could
+not be confirmed, not to be cited as fact).
+
+**Merrell, model synthesis / modifying in blocks** (thesis 2009, https://paulmerrell.org/wp-content/uploads/2021/06/thesis.pdf).
+- ✔ Algorithm 3.4: start from an *initial trivial solution*, then repeatedly re-solve one block with every label outside
+  it fixed; "If a failure occurs, the model M reverts back to its previous state" (M0 snapshot, Sec. 3.3.6, p. 48-49).
+  The world is always valid because the old block content is itself a completion of the fixed border.
+- ✔ Thm 3.3.4: deciding whether an incomplete model is consistent (can be completed) is NP-complete.
+- ✔ Sec. 3.3.7, Thm 3.3.6: a model is *infallible* (synthesis can never fail) if a variant restricted to small regions
+  never fails; for 2x2 regions this reduces to Eq. 3.11: for all a, b, c with T(a,b) and T(a,c) there is a d with
+  T(c,d) and T(b,d). That is exactly R1's "2x2 with consistent diagonal" check (`DiagonalCompletionGaps`); our five
+  tilesets fail it (336-400 gap triples). It is sufficient, not necessary.
+- Scan order dependent (blocks in a fixed sweep): not order-independent as published.
+
+**BorisTheBrave, Infinite modifying in blocks** (https://www.boristhebrave.com/2021/11/08/infinite-modifying-in-blocks/; byline "Boris").
+- ✔ 4 layers of blocks with gaps; each layer offset 50 % (x, then y, then x) and each block overlaps two blocks of the
+  previous layer; "Each layer 4 block needs a total of 12 blocks from earlier layers"; "essentially doing 4x as much
+  work"; deterministic because a block depends only on its fixed ancestor tree (order-independent).
+- ✔ Failure: tiles carry forward from the previous layer; an optional known-good background under layer 1 makes the
+  fallback complete. No failure rates reported; no block sizes given. Features larger than a block are impossible.
+
+**marian42, Infinite WFC, 2023** (https://marian42.de/article/infinite-wfc/).
+- ✔ Offline: one 8x8x8 starting map that tiles periodically (wrap-around propagation) plus a pool of 8x8x8 patches
+  generated with that map's boundary as constraint. Runtime chunks are offset by 4 cells in X and Z; each picks its four
+  overlapping patches "random but deterministic"; the shared seam region is re-solved, the rest stays fixed.
+- ✔ "If this replacement map fails to generate, we just keep the blocks from the starting patches." Every chunk is
+  independent (parallel, order-independent); the fallback is real pre-generated WFC content, not filler.
+- Requirement: the tileset must admit a periodic (tiling) starting map.
+
+**Nie et al., Nested WFC** (2023, https://arxiv.org/abs/2308.07307).
+- ✔ Sub-complete tileset (Sec. IV-A.2): for every (north, south) edge pair, every (west, east) pair, every (north, west)
+  pair and every (south, east) pair, some tile has it. Complete = all four edges permuted (|T| ≥ |E_NS|²·|E_WE|²).
+- ✔ The guarantee assumes diagonal generation from a fixed top-left origin, so a cell has at most its upper and left
+  edges constrained. "Determinacy" there means a finished sub-grid is never backtracked, not path independence.
+  It does not cover 3-4 fixed sides (our ADR-013 second wave) nor socket exclusions. Edge-colour (Wang) model only.
+
+**Wang / corner tiles** (Cohen et al. 2003; Lagae & Dutré 2006, https://graphics.cs.kuleuven.be/publications/LD06AWTCECC/LD06AWTCECC_paper.pdf).
+- Corner-coloured complete sets tile with no contradictions, O(1) per tile, fully parallel (hash per lattice vertex),
+  but need every corner combination (C⁴ tiles in 2D). Not checked in detail (✘ for exact counts); the principle matches R1:
+  completeness is what removes the corner problem, and our tilesets are far from it.
+
+**Theory** (✘ secondary, standard results): arc consistency guarantees backtrack-free search only on tree-structured
+constraint graphs (Freuder 1982); grids are not trees, so AC-3 + greedy collapse can always fail on some tilesets.
+General tiling questions (domino problem) are undecidable (Berger 1966), so any tileset diagnosis can only test
+sufficient local conditions (Eq. 3.11, sub-completeness, R1's corner/edge checks).
+
+**Not usable as found**: marian42 2019 (backtracking in an unbounded dictionary; the author calls it unsuitable for games:
+not deterministic); Stålberg (Bad North restarts an island; Townscaper edits locally); hierarchical WFC variants do not
+address seams. "Extreme WFC", "Hierarchical semi-WFC", "Chunked Hierarchical WFC" (IVCNZ 2024): no primary source read (✘).
+
+## Synthesis (R0 + R1)
+- Only two published schemes are both order-independent and never leave an invalid world: BorisTheBrave's layered
+  blocks and marian42's patches. Both get there the same way as Merrell: a region is re-solved only inside a border that
+  is known to have a completion (the previous content), and a failure keeps that previous content.
+- Under the user's "no filler" rule the question becomes *what the previous content is*: Merrell/Boris use a trivial or
+  background labelling (filler if a block fails); marian42 uses pre-generated real patches (repetition, not filler).
+- A third option not in the literature: since the old content proves the block has a completion, a solver with bounded
+  backtracking on a small block can be made to never fail (exhaustive within the block). Cost unknown: R2 should measure
+  how often greedy AC-3 fails on such a block and how much backtracking it then needs.
+- Tileset property alone (corner-complete, Eq. 3.11, sub-complete) does not hold for any shipped tileset (R1), so A
+  stays a diagnosis/report feature, not the scheme.
+
+## R1 — Tileset analysis (2026-12-18, laptop; machine-independent counts)
+Code: `Core/SeamAnalysis.cs` (pure data, the prototype of the developer-facing diagnosis); Explicit test
+`SeamTilesetDiagnosis.DiagnoseTilesets` → `BenchmarkResults/seams/r1_summary.csv`, `r1_missing_{tileset}.csv`.
+Observed columns: 24 independent 16x8x16 CPU-Bitmask-AC3 chunks per tileset; every corner kind × every ordered pair of
+distinct chunks (2,208 corners per tileset), exactly as an ADR-013 second-wave chunk sees them.
+
+| Tileset | Tiles | Corner gap pairs | Observed corners with an empty layer | Predicted 2nd-wave chunk failure | Missing tiles (all / 90 % of observed) | 2x2 gaps (consistent diagonal) | Edge 1x2 gaps |
+|---|---|---|---|---|---|---|---|
+| Colis | 32 | 62.8 % | 88.6 % | 99.98 % | 37 / 22 | 336 / 6,224 | 0 |
+| Mercum | 33 | 61.6 % | 86.6 % | 99.97 % | 37 / 19 | 368 / 7,788 | 0 |
+| Phobos | 33 | 61.3 % | 85.8 % | 99.96 % | 39 / 18 | 400 / 7,788 | 0 |
+| Platum | 32 | 62.8 % | 87.3 % | 99.97 % | 37 / 20 | 336 / 6,224 | 0 |
+| Regio | 32 | 62.8 % | 88.7 % | 99.98 % | 37 / 20 | 336 / 6,224 | 0 |
+
+Findings:
+1. **Corners explain all ADR-013 failures.** Predicted second-wave failure (four independent corners) ≈ 99.97 %, as
+   measured in design 002 (~100 %). The vertical chain adds nothing: every infeasible corner column already has an
+   empty layer (infeasible rate = empty-layer rate on all tilesets).
+2. **Single seams are safe.** No tileset has a 1x2 edge gap: two adjacent fixed cells from one solve always leave a
+   compatible pair for the two cells facing them. A free region that touches **one** finished solve per face cell, and
+   never two independent ones at a cell, has no local obstruction at its border (enclosed interiors: R2).
+3. **Not corner-complete, not sub-complete.** 62 % of tile pairs leave a corner empty; even with a consistent diagonal
+   (2x2 where three cells come from one solve), 4-6 % of triples have no fourth tile. So "the tileset passes the check
+   as it is" does not hold for any of the five.
+4. **Closing the gaps by adding tiles is expensive for these tilesets.** The diagnosis groups gaps by the sockets the new
+   tile needs on two faces (rotations folded): 37-39 missing tiles per tileset, 18-22 to cover 90 % of observed
+   failures. The top ones are mixed-height corners (Mercum: Empty|Solid 545 observed, Solid|Empty 526, Grass|Empty 441,
+   Empty|Grass 426, Solid|Grass 370...). These are terrain tilesets whose height changes need a wall band one cell wide,
+   so a cell cannot join two independently chosen heights. The tiles would be geometrically odd (a cliff corner with no
+   wall). Only 76-92 gap pairs per tileset are caused by tile-type exclusions alone.
+5. Implication for the scheme: any cell with fixed neighbours from two independent solves is a failure source with
+   these tilesets. The safe invariant is Merrell's: every region's fixed border must be known to have a completion
+   (e.g. it came from a solve that also covered the region, as a discarded halo or a previous valid labelling).
+   Candidates C (seams first with halo) and B (modifying in blocks) keep that invariant; plain A (tileset property) is
+   only a developer-facing diagnosis here, not a fix for the shipped tilesets.
