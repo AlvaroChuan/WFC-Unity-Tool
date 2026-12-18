@@ -49,13 +49,19 @@ MonoBehaviour:
     enabled: 1
   - name: GPU-Patch-AC3-Bitmask
     enabled: 1
+  - name: GPU-Wavefront-AC3-MultiDispatch
+    enabled: 1
   - name: GPU-Wavefront-AC3
+    enabled: 1
+  - name: GPU-Wavefront-AC3-Shared
     enabled: 1
   shaders:
     patchList: {fileID: 7200000, guid: 2c41e12bb02a8b645ac70ea28e7d521d, type: 3}
     patchBitmask: {fileID: 7200000, guid: eb2feed8528e7514abc6031937ce2f96, type: 3}
     patchAc3Bitmask: {fileID: 7200000, guid: 3d5a94efbef2bb54a8277e0b68ce5fe9, type: 3}
+    wavefrontMultiDispatch: {fileID: 7200000, guid: 7096f32dac76b49439927a7fe52bd528, type: 3}
     wavefront: {fileID: 7200000, guid: ca4a13e06f966ba498c348af81ff5e91, type: 3}
+    wavefrontShared: {fileID: 7200000, guid: 79317d19489790e4aa3a2aa18f434d5c, type: 3}
   seedCount: 30
   firstSeed: 1
   explicitSeeds: 

@@ -72,15 +72,20 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 - Rejected (reverted, documented): groupshared entropy for the argmin; each level split across the group.
 - GPU-Wavefront-AC3-Shared (WavefrontAc3Shared.compute): all cell state in groupshared, ≤ 2048 cells, identical maps,
   16x8x16 11.2 -> 9.5 ms (CPU 5.4, laptop). 145/145 tests pass.
+- ADR-012 Accepted (2026-12-18) and done: registry entries carry family + axes (platform, propagation, domain, execution,
+  collapse, same-maps-as); runs.csv / summary.csv / aggregate.py have a `family` column; Lab toggles grouped by family.
+  Restored GPU-Wavefront-AC3-MultiDispatch (73d969a; WavefrontAc3MultiDispatch.compute) and registered
+  GPU-Wavefront-AC3-Shared; both in QuickSuite/DesignProposalSuite with shader slots. Local tags
+  v-GPU-Wavefront-AC3-persistent (ab17b58), v-GPU-Wavefront-AC3-lut (5cdcda1), not pushed. 157/157 tests pass
+  (incl. MultiDispatch == persistent maps on all tilesets).
 
 ## In progress
 - Nothing.
 
 ## Next
-000. FIRST (user, 2026-12-18): ADR-012 (Proposed): confirm the taxonomy/rule with the user, then: family + axes in
-   SolverRegistry, Lab and summary.csv grouped by family, restore GPU-Wavefront-AC3-MultiDispatch from 73d969a,
-   register GPU-Wavefront-AC3-Shared, tag the lookup-table step. Then option 1 (batched chunks), then option 2
-   (parallel collapses), each kept as its own variant/family.
+000. Next: option 1 (batched chunks, family "GPU batched chunks"), then option 2 (parallel collapses), each kept as its
+   own variant/family (ADR-012). New tags `v-<variant>-<step>` for micro-steps. Push the two tags when the user agrees.
+   Note: DesignProposalSuite now includes MultiDispatch (slow at 256x8x256, early stop applies) and Shared (Unsupported > 2048 cells).
 00. GPU single-solve track concluded (reference doc, steps 1-4). Only step 1 (lookup table) and step 4 (shared-state kernel,
    ~15 %) helped; the floor is ~10 synchronised phases per sequential collapse. Decision pending with the user:
    (a) throughput, batched chunks built on GpuWavefrontSharedSolver (recommended next), or (b) parallel collapses

@@ -86,7 +86,7 @@ namespace WFC.Benchmark.Editor
         [MenuItem("Window/WFC/Lab")]
         public static void Open() => GetWindow<WfcLabWindow>("WFC Lab");
 
-        private const float VariantColumnWidth = 180f;
+        private const float VariantColumnWidth = 230f;
 
         private void OnEnable()
         {
@@ -151,23 +151,38 @@ namespace WFC.Benchmark.Editor
                 if (GUILayout.Button("GPU")) selected = SolverRegistry.All.Where(e => e.UsesGpu).Select(e => e.Name).ToList();
                 if (GUILayout.Button("None")) selected.Clear();
             }
-            // As many columns as fit the window; registry order runs down each column.
-            var all = SolverRegistry.All;
-            int columns = Mathf.Clamp((int)((position.width - 20) / VariantColumnWidth), 1, all.Count);
-            int perColumn = (all.Count + columns - 1) / columns;
+            // Families (ADR-012) as blocks, in registry order, flowing down as many columns as fit the window.
+            var families = SolverRegistry.All.GroupBy(e => e.Family).ToList();
+            int lines = families.Sum(f => f.Count() + 1);
+            int columns = Mathf.Clamp((int)((position.width - 20) / VariantColumnWidth), 1, families.Count);
+            int perColumn = (lines + columns - 1) / columns;
+            int next = 0;
             using (new EditorGUILayout.HorizontalScope())
             {
-                for (int col = 0; col < columns; col++)
+                for (int col = 0; col < columns && next < families.Count; col++)
                 {
                     using (new EditorGUILayout.VerticalScope(GUILayout.Width(VariantColumnWidth)))
                     {
-                        for (int i = col * perColumn; i < Math.Min(all.Count, (col + 1) * perColumn); i++)
+                        int used = 0;
+                        while (next < families.Count && (used == 0 || used + families[next].Count() + 1 <= perColumn || col == columns - 1))
                         {
-                            string n = all[i].Name;
-                            bool on = selected.Contains(n);
-                            bool now = EditorGUILayout.ToggleLeft(n, on, GUILayout.Width(VariantColumnWidth - 4));
-                            if (now && !on) selected.Add(n);
-                            if (!now && on) selected.Remove(n);
+                            var family = families[next++];
+                            used += family.Count() + 1;
+                            var names = family.Select(e => e.Name).ToList();
+                            bool allOn = names.All(selected.Contains);
+                            // Header toggles the whole family.
+                            if (GUILayout.Button(family.Key, EditorStyles.miniBoldLabel, GUILayout.Width(VariantColumnWidth - 4)))
+                            {
+                                selected.RemoveAll(names.Contains);
+                                if (!allOn) selected.AddRange(names);
+                            }
+                            foreach (string n in names)
+                            {
+                                bool on = selected.Contains(n);
+                                bool now = EditorGUILayout.ToggleLeft(n, on, GUILayout.Width(VariantColumnWidth - 4));
+                                if (now && !on) selected.Add(n);
+                                if (!now && on) selected.Remove(n);
+                            }
                         }
                     }
                 }

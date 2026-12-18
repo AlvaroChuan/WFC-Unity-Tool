@@ -34,6 +34,7 @@ _2026-12-18. Tool: `Assets/WFC/Tests/Editor/WavefrontProfiling.cs` (Explicit tes
 5. CPU per collapse stays at about 4–5 µs (Mono). GPU per collapse: 11 µs (16), 10 µs (32), 20 µs (64).
 
 ## Step 1: 4-bit Support lookup table (2026-12-18, same laptop)
+Tags (ADR-012): before = `v-GPU-Wavefront-AC3-persistent` (ab17b58), after = `v-GPU-Wavefront-AC3-lut` (5cdcda1).
 `Support` = one groupshared lookup per 4-tile group (`gsNibble`, 12 KB) instead of one per set bit. Same counts
 (collapses, revisions, levels) for all 45 runs, so the propagation is identical. Medians, old -> new:
 

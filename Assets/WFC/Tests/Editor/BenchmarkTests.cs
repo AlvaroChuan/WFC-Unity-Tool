@@ -195,6 +195,23 @@ namespace WFC.Core.Tests
             CollectionAssert.AreEqual(SolverRegistry.All.Select(e => e.Name), suite.variants.Select(v => v.name));
         }
 
+        /// <summary>ADR-012: every entry has a known family and its axes; families are contiguous and in family order.</summary>
+        [Test]
+        public void RegistryEntriesAreGroupedByFamily()
+        {
+            var order = SolverRegistry.All.Select(e => SolverRegistry.Families.ToList().IndexOf(e.Family)).ToList();
+            Assert.IsTrue(order.All(i => i >= 0), "unknown family");
+            CollectionAssert.IsOrdered(order);
+            foreach (var e in SolverRegistry.All)
+            {
+                Assert.IsFalse(string.IsNullOrEmpty(e.Propagation) || string.IsNullOrEmpty(e.Domain) || string.IsNullOrEmpty(e.Execution), e.Name);
+                if (e.SameMapsAs != null) Assert.IsNotNull(SolverRegistry.Find(e.SameMapsAs), e.Name);
+                using (IWfcSolver s = e.Create(BenchmarkSuiteEditor.DefaultShaders())) Assert.AreEqual(e.Name, s.Name);
+            }
+            Assert.AreEqual("GPU wavefront", SolverRegistry.FamilyOf("GPU-Wavefront-AC3-Shared"));
+            Assert.AreEqual("", SolverRegistry.FamilyOf("Gone"));
+        }
+
         [Test]
         public void QuantileAndCsvQuoting()
         {

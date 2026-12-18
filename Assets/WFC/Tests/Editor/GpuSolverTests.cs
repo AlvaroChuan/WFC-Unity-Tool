@@ -21,7 +21,9 @@ namespace WFC.Core.Tests
             ("GPU-Patch-List", "PatchList.compute", s => new GpuPatchListSolver(s)),
             ("GPU-Patch-Bitmask", "PatchBitmask.compute", s => new GpuPatchBitmaskSolver(s)),
             ("GPU-Patch-AC3-Bitmask", "PatchAc3Bitmask.compute", s => new GpuPatchAc3BitmaskSolver(s)),
+            ("GPU-Wavefront-AC3-MultiDispatch", "WavefrontAc3MultiDispatch.compute", s => new GpuWavefrontMultiDispatchSolver(s)),
             ("GPU-Wavefront-AC3", "WavefrontAc3.compute", s => new GpuWavefrontSolver(s)),
+            ("GPU-Wavefront-AC3-Shared", "WavefrontAc3Shared.compute", s => new GpuWavefrontSharedSolver(s)),
         };
 
         static IEnumerable<string> VariantNames() => Variants.Select(v => v.name);
@@ -278,6 +280,28 @@ namespace WFC.Core.Tests
                         Assert.AreEqual(ra.Stats.Collapses, rb.Stats.Collapses);
                     }
                 }
+            }
+        }
+
+        /// <summary>ADR-012: the restored multi-dispatch version makes the same decisions as the persistent kernel (ADR-011).</summary>
+        [Test]
+        public void MultiDispatchKernelMatchesPersistentKernel(
+            [ValueSource(typeof(TestProblems), nameof(TestProblems.TilesetNames))] string tileset)
+        {
+            var multi = AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3MultiDispatch.compute");
+            Assert.IsNotNull(multi);
+            foreach (var (x, y, z) in new[] { (12, 5, 12), (7, 3, 9) })
+            {
+                WfcProblem p = TestProblems.Problem(tileset, x, y, z);
+                using (var a = new GpuWavefrontSolver(Shader()))
+                using (var b = new GpuWavefrontMultiDispatchSolver(multi))
+                    for (uint seed = 1; seed <= 3; seed++)
+                    {
+                        WfcResult ra = a.Solve(p, seed, Budget), rb = b.Solve(p, seed, Budget);
+                        Assert.AreEqual(SolveStatus.Success, rb.Status, $"{x}x{y}x{z} seed {seed}: {rb.Message}");
+                        CollectionAssert.AreEqual(ra.TileIds, rb.TileIds, $"{x}x{y}x{z} seed {seed}");
+                        Assert.AreEqual(ra.Stats.Attempts, rb.Stats.Attempts);
+                    }
             }
         }
 

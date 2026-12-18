@@ -13,7 +13,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Core/WfcValidator.cs — validity gate: unassigned / adjacency / boundary violations → ValidationReport
 - Core/MapPresenter.cs — tile ids → scene objects (outside timed region); Clear
 
-## Assets/WFC/Solvers (asmdef WFC.Solvers — the 10 variants as pure-data IWfcSolver)
+## Assets/WFC/Solvers (asmdef WFC.Solvers — the 12 variants as pure-data IWfcSolver)
 - Solvers/Cpu/CpuSolverBase.cs — attempt loop (full restart), budget, timing, selection via EntropyBuckets (ADR-004), TileDraw; SetEntropy/MarkCollapsed
 - Solvers/Cpu/EntropyBuckets.cs — bucketed permutation array: O(T) min, O(|Δ|) update, uniform k-th pick
 - Solvers/Cpu/CpuDomains.cs — BitmaskTables (direction tables, Support), ListDomains (flat int[N×T]), SupportMarks (stamped marks) (ADR-007)
@@ -23,16 +23,18 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
 - Solvers/Gpu/GpuStructs.cs — blittable structs mirrored in HLSL; GpuBitmaskStructs (tile/cell struct building for bitmask kernels)
 - Solvers/Gpu/GpuPatchSolvers.cs — GPU-Patch-List, GPU-Patch-Bitmask, GPU-Patch-AC3-Bitmask (layered 4x1x4 patches, layer retry)
-- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 host driver: one persistent dispatch per solve, re-dispatch on yield/contradiction (ADR-011); GpuWavefrontSharedSolver (groupshared-state kernel, not in SolverRegistry yet)
+- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 host driver: one persistent dispatch per solve, re-dispatch on yield/contradiction (ADR-011); GpuWavefrontSharedSolver (GPU-Wavefront-AC3-Shared, groupshared-state kernel)
+- Solvers/Gpu/GpuWavefrontMultiDispatchSolver.cs — GPU-Wavefront-AC3-MultiDispatch: original multi-dispatch driver restored from 73d969a (ADR-012), same maps as GPU-Wavefront-AC3
 - Solvers/Gpu/Shaders/PatchList.compute, PatchBitmask.compute, PatchAc3Bitmask.compute — patch kernels (CSMain)
 - Solvers/Gpu/Shaders/WavefrontAc3.compute — Kernel_Solve (whole loop in one 1024-thread group: argmin, collapse, AC-3 levels) + Kernel_TestSelect / Kernel_TestBarriers (test and profiling hooks); State[5..6] = levels, peak queue
+- Solvers/Gpu/Shaders/WavefrontAc3MultiDispatch.compute — multi-dispatch kernels (InitializeGrid, MinEntropy/MinIndex, Collapse, Prepare/Propagate A/B) for GPU-Wavefront-AC3-MultiDispatch
 - Solvers/Gpu/Shaders/WavefrontAc3Shared.compute — GPU-Wavefront-AC3-Shared: same kernel with all cell state in groupshared (≤ 2048 cells; masks + collapsed/dirty bitsets)
 - Solvers/Gpu/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom, included by every kernel
 - Solvers/Gpu/Shaders/WfcChoose.hlsl — ADR-006 tile choice, mirror of TileTables.ChooseWeighted; kernels define WFC_WEIGHT(t) before including
 
 ## Assets/WFC/Benchmark (asmdef WFC.Benchmark, runtime — design 001 step 7; runbook in docs/reference)
 - Benchmark/BenchmarkSuite.cs — ScriptableObject experiment definition (tilesets, sizes, variants, shaders, seeds, warm-ups, budget, early stop (ADR-009), output, notes)
-- Benchmark/SolverRegistry.cs — variant name → factory; GpuShaders (shader slots per GPU variant)
+- Benchmark/SolverRegistry.cs — variant name → factory, family + axes per entry (ADR-012), Families, FamilyOf, IndexOf; GpuShaders (shader slots per GPU variant)
 - Benchmark/BenchmarkRun.cs — engine: Check(suite), Steps() one solve per MoveNext, RunToEnd(), Cancel(); early stop writes Skipped rows (ADR-009)
 - Benchmark/ResultWriter.cs — runs.csv / tile_counts.csv / tiles.csv / environment.json / summary.csv; RunRecord
 - Benchmark/EnvironmentInfo.cs — machine/build/commit capture (git in Editor, Resources/WfcBuildInfo in players)
@@ -41,17 +43,17 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Benchmark/Suites/QuickSuite.asset, DesignProposalSuite.asset — shipped suites
 - Benchmark/Editor/BenchmarkSuiteEditor.cs — inspector: run count, checks, sync variants, default shaders, Editor run
 - Benchmark/Editor/BuildInfoHook.cs — bakes git commit into player builds (temp Resources file, git-ignored)
-- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: run chosen variants on one problem/seeds, maps side by side in the Scene view (not saved), stats table; run a suite and view its summary.csv
+- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: variants grouped by family; run chosen variants on one problem/seeds, maps side by side in the Scene view (not saved), stats table; run a suite and view its summary.csv
 - Benchmark/Editor/BenchmarkPlayerBuild.cs — Window > WFC > Build Benchmark Player: runner scene only, Win64 IL2CPP Release -> Builds/BenchmarkRunner/WfcBenchmark.exe; restores backend; BuildFromCommandLine for -executeMethod
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
 - TileTablesTests.cs — parity vs verbatim legacy preprocessing, symmetry, masks, no asset mutation, choice rule
 - SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement, list==bitmask twin maps; SelectionStructureTests; ValidatorTests; TestProblems helper
 - WavefrontProfiling.cs — Explicit profiling test: GPU wavefront vs CPU-Bitmask-AC3 time split, plus the shared-state kernel where it fits -> BenchmarkResults/profiling/*.csv
-- GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests
+- GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests (incl. Shared and MultiDispatch == persistent maps)
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
-- BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks)
+- BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 
 ## Tools

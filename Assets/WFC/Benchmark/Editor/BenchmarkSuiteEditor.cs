@@ -25,7 +25,7 @@ namespace WFC.Benchmark.Editor
             EditorGUILayout.LabelField("Runs (warm-ups included)", suite.TotalRuns().ToString());
             List<string> errors = BenchmarkRun.Check(suite);
             foreach (string e in errors) EditorGUILayout.HelpBox(e, MessageType.Error);
-            if (suite.shaders.patchList == null || suite.shaders.patchBitmask == null || suite.shaders.patchAc3Bitmask == null || suite.shaders.wavefront == null)
+            if (suite.shaders == null || !suite.shaders.AllAssigned)
                 EditorGUILayout.HelpBox("Some GPU shaders are not assigned: those variants will be reported as Unsupported.", MessageType.Warning);
 
             using (new EditorGUILayout.HorizontalScope())
@@ -45,7 +45,9 @@ namespace WFC.Benchmark.Editor
             patchList = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "PatchList.compute"),
             patchBitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "PatchBitmask.compute"),
             patchAc3Bitmask = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "PatchAc3Bitmask.compute"),
+            wavefrontMultiDispatch = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3MultiDispatch.compute"),
             wavefront = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3.compute"),
+            wavefrontShared = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderDir + "WavefrontAc3Shared.compute"),
         };
 
         /// <summary>Output folder of the last finished or cancelled Editor run (null before the first one).</summary>

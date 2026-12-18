@@ -1,6 +1,6 @@
 # ADR-011: Run GPU-Wavefront-AC3 as one persistent thread group
 
-- **Status:** Accepted
+- **Status:** Accepted; the removal of the multi-dispatch version is superseded by ADR-012 (restored as GPU-Wavefront-AC3-MultiDispatch)
 - **Date:** 2026-12-17
 - **Related:** ../design/001-benchmark-methodology.md, ADR-001 (data-only solvers), ADR-004 (shared RNG / selection)
 

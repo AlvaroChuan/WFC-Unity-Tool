@@ -10,7 +10,7 @@ namespace WFC.Solvers.Gpu
     /// group, synchronised with group barriers, so a solve costs one dispatch and one host sync in the common case.
     /// The kernel yields after collapseLimit collapses (the limit adapts so a dispatch stays near TargetDispatchMs,
     /// well below the driver watchdog) and after a contradiction (the host starts a new attempt: full restart).
-    /// Same decisions as the removed multi-dispatch version (commit 73d969a; selection key, tie-break, tile choice, RNG keys), hence same maps.
+    /// Same decisions as GPU-Wavefront-AC3-MultiDispatch (restored from 73d969a, ADR-012; selection key, tie-break, tile choice, RNG keys), hence same maps.
     /// </summary>
     public class GpuWavefrontSolver : GpuSolverBase
     {

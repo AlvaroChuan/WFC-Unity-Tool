@@ -6,7 +6,7 @@ Usage:
         [--bootstrap 10000] [--seed 1]
 
 Reads runs.csv (+ tiles.csv and tile_counts.csv when present) of each folder, drops warm-up and Unsupported rows, and
-writes one row per configuration (tileset, X, Y, Z, variant) with:
+writes one row per configuration (tileset, X, Y, Z, variant; plus its family, ADR-012) with:
     runs, skipped (ADR-009 early stop; counted as unsuccessful), success_rate, first_attempt_rate,
     median / q1 / q3 / 95 % bootstrap CI of the median of total_ms over successful runs,
     median attempts, local retries and contradictions over executed (non-skipped) runs,
@@ -65,6 +65,7 @@ def main():
     groups = defaultdict(list)          # config -> run rows
     weights = {}                         # tileset -> {tile: weight} (floor/ceiling excluded)
     counts = defaultdict(lambda: defaultdict(int))  # config -> tile -> count (measured successful runs)
+    family = {}                          # variant -> family (ADR-012; runs.csv before the family column: "")
 
     for folder in args.folders:
         runs = read_csv(os.path.join(folder, "runs.csv"))
@@ -74,6 +75,8 @@ def main():
                 continue
             key = (r["tileset"], int(r["x"]), int(r["y"]), int(r["z"]), r["variant"])
             groups[key].append(r)
+            if r.get("family"):
+                family[r["variant"]] = r["family"]
             if r["success"] == "1":
                 by_id[(folder, r["run_id"])] = key
 
@@ -91,7 +94,7 @@ def main():
                 if key is not None:
                     counts[key][int(c["tile"])] += int(c["count"])
 
-    columns = ["tileset", "x", "y", "z", "cells", "variant", "runs", "skipped", "success_rate", "first_attempt_rate",
+    columns = ["tileset", "x", "y", "z", "cells", "family", "variant", "runs", "skipped", "success_rate", "first_attempt_rate",
                "median_total_ms", "q1_total_ms", "q3_total_ms", "ci95_low_ms", "ci95_high_ms",
                "median_attempts", "median_local_retries", "median_contradictions", "tile_jsd_bits"]
     with open(args.output, "w", newline="", encoding="utf-8") as f:
@@ -115,7 +118,7 @@ def main():
             def med(col):
                 return statistics.median(float(r[col]) for r in executed) if executed else ""
 
-            w.writerow([*key[:4], key[1] * key[2] * key[3], key[4], n, n - len(executed),
+            w.writerow([*key[:4], key[1] * key[2] * key[3], family.get(key[4], ""), key[4], n, n - len(executed),
                         sum(r["success"] == "1" for r in rows) / n,
                         sum(r["first_attempt_success"] == "1" for r in rows) / n,
                         quantile(ok, 0.5) if ok else "", quantile(ok, 0.25) if ok else "", quantile(ok, 0.75) if ok else "",

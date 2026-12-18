@@ -91,13 +91,7 @@ namespace WFC.Benchmark
             variants.RemoveAll(v => SolverRegistry.Find(v.name) == null);
             foreach (var e in SolverRegistry.All)
                 if (variants.All(v => v.name != e.Name)) variants.Add(new VariantEntry { name = e.Name, enabled = true });
-            variants.Sort((a, b) => IndexOf(a.name).CompareTo(IndexOf(b.name)));
-        }
-
-        private static int IndexOf(string name)
-        {
-            for (int i = 0; i < SolverRegistry.All.Count; i++) if (SolverRegistry.All[i].Name == name) return i;
-            return int.MaxValue;
+            variants.Sort((a, b) => SolverRegistry.IndexOf(a.name).CompareTo(SolverRegistry.IndexOf(b.name)));
         }
 
         private void OnValidate() => SyncVariants();

@@ -1,6 +1,6 @@
 # ADR-012: Keep every major version as a registered variant, grouped by family
 
-- **Status:** Proposed (user agreed to the idea on 2026-12-18; taxonomy and rule to confirm)
+- **Status:** Accepted (2026-12-18: rule, taxonomy and multi-dispatch restore confirmed by the user)
 - **Date:** 2026-12-18
 - **Related:** ../design/001-benchmark-methodology.md, ADR-010 (Lab is the runner), ADR-011 (persistent wavefront; its "multi-dispatch removed" part is superseded here), ../reference/wavefront-profiling.md
 
@@ -33,6 +33,7 @@ The registry is a flat list of 10 names, with no grouping.
    collapse policy (sequential / parallel), "same maps as" (reference variant, if any).
 3. Restore the multi-dispatch wavefront as `GPU-Wavefront-AC3-MultiDispatch` (shader + driver from 73d969a, its own
    shader slot), and register `GPU-Wavefront-AC3-Shared`.
+4. Tags so far: `v-GPU-Wavefront-AC3-persistent` (ab17b58, before the lookup table), `v-GPU-Wavefront-AC3-lut` (5cdcda1).
 
 ## Alternatives considered
 - Keep only the latest version of each family; old ones via git tags. Rejected: the user wants all of them runnable side by side in the Lab.

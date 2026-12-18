@@ -14,8 +14,8 @@
 - [ADR-008 CPU-List sweep filters the current domain](adr/ADR-008-list-sweep-filters-current-domain.md) — Accepted — like CPU-Bitmask; identical results, only cost changes
 - [ADR-009 Early stop after consecutive budget hits](adr/ADR-009-early-stop-on-budget-hits.md) — Accepted — k consecutive BudgetExhausted runs skip the rest of a configuration (written as Skipped)
 - [ADR-010 Remove scene front-ends](adr/ADR-010-remove-scene-front-ends.md) — Accepted — the 10 legacy MonoBehaviours are deleted; the WFC Lab is the in-Editor runner
-- [ADR-011 Persistent wavefront kernel](adr/ADR-011-persistent-wavefront-kernel.md) — Accepted — GPU-Wavefront-AC3 runs its whole loop in one thread group: 1-3 syncs per solve, ~18x faster, same maps
-- [ADR-012 Keep major versions as variants](adr/ADR-012-keep-major-versions-as-variants.md) — Proposed — model/algorithm changes become registered variants, grouped by family; micro-steps get git tags
+- [ADR-011 Persistent wavefront kernel](adr/ADR-011-persistent-wavefront-kernel.md) — Accepted — GPU-Wavefront-AC3 runs its whole loop in one thread group: 1-3 syncs per solve, ~18x faster, same maps (multi-dispatch removal superseded by ADR-012)
+- [ADR-012 Keep major versions as variants](adr/ADR-012-keep-major-versions-as-variants.md) — Accepted — model/algorithm changes become registered variants, grouped by family; micro-steps get git tags
 
 ## Reference
 - [Wavefront profiling](reference/wavefront-profiling.md) — 2026-12-18 — why one GPU wavefront solve loses to CPU AC3: ~9 cells/level, serial Support loops, O(N²) argmin

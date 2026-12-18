@@ -38,6 +38,9 @@ How to configure, run and aggregate a WFC benchmark (design 001 step 7, ADR-002)
 | `environment.json` | machine, GPU/driver/API, OS, Unity, scripting backend, V-Sync, commit, suite snapshot (seeds, sizes, budget), free-text fields |
 | `summary.csv` | convenience only: success / first-attempt rates, median and quartiles of total_ms |
 
+`runs.csv`, `summary.csv` and `aggregate.py` output carry a `family` column (ADR-012) next to `variant`; the Lab groups the
+variant toggles by family (click a family header to toggle all of it).
+
 Rules: warm-up rows have `warmup = 1` and must be dropped; `success = 1` means solver Success **and** validator OK;
 `Unsupported` rows have no seed. `Skipped` rows (ADR-009 early stop: `stopAfterBudgetHits` consecutive
 `BudgetExhausted` runs, default 3, 0 = off) were not executed and count as unsuccessful. `prep_ms` is shared
