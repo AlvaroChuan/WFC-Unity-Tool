@@ -5,20 +5,25 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using WFC.Core;
+using WFC.Solvers.Chunks;
 using WFC3DMapGenerator;
 
 namespace WFC.Benchmark.Editor
 {
     /// <summary>
-    /// WFC Lab (Window > WFC > Lab): run one or more variants on the same problem and seeds inside the Editor, see their
-    /// maps side by side in the Scene view with a stats table, and run a benchmark suite and read its summary.
+    /// WFC Lab (Window > WFC > Lab). One shared problem (tileset, size, seed, budget) and three tabs:
+    ///   Single map  — run variants on one map, maps side by side in the Scene view, stats table.
+    ///   Chunk world — generate chunked worlds (chunk = the problem size) with chosen methods and seam strategies
+    ///                 (ADR-013 neighbour edges, ADR-015 multi-pass blocks), worlds side by side, stats table.
+    ///   Benchmark   — run a single-map or chunk suite in the Editor and read a results folder's summary.
     /// Development numbers only (Mono, Editor overhead); official numbers come from the IL2CPP runner build (ADR-002).
-    /// Generated maps are never saved with the scene.
+    /// Generated objects are never saved with the scene.
     /// </summary>
     public sealed class WfcLabWindow : EditorWindow
     {
         public const string RootName = "WFC Lab";
         private const uint WarmupSeed = 0x80000000u; // same range as BenchmarkSuite.WarmupSeeds
+        private static readonly string[] TabNames = { "Single map", "Chunk world", "Benchmark" };
 
         [Serializable]
         private sealed class Row
@@ -35,41 +40,66 @@ namespace WFC.Benchmark.Editor
             public Vector3 labelPosition;
         }
 
-        // Problem
+        [Serializable]
+        private sealed class WorldRow
+        {
+            public string method, strategy;
+            public string status = "", message = "";
+            public int chunks, failed, unsatisfiable, batches, dispatches;
+            public bool seamsValid;
+            public double totalMs, mainMs;
+            public bool multiPass;
+            public string blocks = "";
+            public int failedBlocks, backgroundColumns;
+            public double redo;
+            public string mapNote = "";
+            public Vector3 labelPosition;
+            public string Key => $"{method} [{strategy}]";
+            public bool Ok => status == "Done" && failed == 0 && seamsValid;
+        }
+
+        // Shared problem
         [SerializeField] private Tileset tileset;
         [SerializeField] private string floorTile = "SOLID";
         [SerializeField] private string ceilingTile = "EMPTY";
         [SerializeField] private Vector3Int size = new Vector3Int(16, 8, 16);
-        // Runs
         [SerializeField] private int seed = 1;
         [SerializeField] private bool randomSeed;
-        [SerializeField] private int runsPerVariant = 1;
-        [SerializeField] private bool warmup = true;
         [SerializeField] private float maxSeconds = 30f;
         [SerializeField] private int maxAttempts = 1000;
+        [SerializeField] private int tab;
+        // Single map
+        [SerializeField] private int runsPerVariant = 1;
+        [SerializeField] private bool warmup = true;
         [SerializeField] private List<string> selected = new List<string> { "CPU-Bitmask-AC3" };
+        [SerializeField] private List<Row> rows = new List<Row>();
+        [SerializeField] private string resultsHeader = "";
+        // Chunk world
+        [SerializeField] private Vector2Int worldChunks = new Vector2Int(4, 4);
+        [SerializeField] private List<string> selectedChunk = new List<string> { "CPU-Chunks-Bitmask-AC3-Burst", "GPU-Chunks-Wavefront-AC3-Shared" };
+        [SerializeField] private bool seamsEdges;
+        [SerializeField] private bool seamsMultiPass = true;
+        [SerializeField] private List<WorldRow> worldRows = new List<WorldRow>();
+        [SerializeField] private string worldHeader = "";
         // Display
+        [SerializeField] private bool displayFoldout = true;
         [SerializeField] private bool showMaps = true;
         [SerializeField] private bool showBoundary;
         [SerializeField] private int maxShownCells = 65536;
         [SerializeField] private float gapTiles = 4;
-        // Results
-        [SerializeField] private List<Row> rows = new List<Row>();
-        [SerializeField] private string resultsHeader = "";
-        // Suite
+        // Benchmark
         [SerializeField] private BenchmarkSuite suite;
-        [SerializeField] private Vector2Int worldChunks = new Vector2Int(4, 4);
-        [SerializeField] private int chunkMethod = 1;
-        [SerializeField] private WFC.Solvers.Chunks.SeamStrategy seamStrategy = WFC.Solvers.Chunks.SeamStrategy.MultiPassBlocks;
-        [SerializeField] private string worldReport = "";
+        [SerializeField] private ChunkSuite chunkSuite;
         [SerializeField] private string summaryFolder = "";
 
-        private GpuShaders shaders;
-        private Vector2 scroll, resultsScroll, summaryScroll;
-        private List<string[]> summary;
-        private string summaryLoadedFrom, lastSeenRun;
+        // Caches: [NonSerialized] because Unity keeps serializable private fields across domain reloads, which would
+        // keep summaryLoadedFrom while dropping summary (not serializable) and show "no summary" after every recompile.
+        [NonSerialized] private GpuShaders shaders;
+        private Vector2 scroll, resultsScroll, worldScroll, summaryScroll;
+        [NonSerialized] private List<string[]> summary;
+        [NonSerialized] private string summaryFile, summaryLoadedFrom, lastSeenRun, lastSeenChunkRun;
 
-        // Running job (not serialized: a domain reload cancels it).
+        // Running jobs (not serialized: a domain reload cancels them).
         private sealed class Job
         {
             public TileTables Tables;
@@ -87,16 +117,28 @@ namespace WFC.Benchmark.Editor
         }
         private Job job;
 
+        private sealed class WorldJob
+        {
+            public TileTables Tables;
+            public ChunkWorldSpec Spec;
+            public List<(ChunkSolverRegistry.Entry entry, SeamStrategy strategy)> Items;
+            public int Index;
+            public System.Threading.CancellationTokenSource Cancel = new System.Threading.CancellationTokenSource();
+        }
+        private WorldJob worldJob;
+
         [MenuItem("Window/WFC/Lab")]
         public static void Open() => GetWindow<WfcLabWindow>("WFC Lab");
 
-        private const float VariantColumnWidth = 230f;
+        private const float VariantColumnWidth = 200f; // minimum; grows to the longest name
 
         private void OnEnable()
         {
             if (tileset == null) tileset = Resources.Load<Tileset>("Tilesets/Mercum");
+            if (chunkSuite == null) chunkSuite = AssetDatabase.LoadAssetAtPath<ChunkSuite>(ChunkSuiteEditor.DefaultSuitePath);
+            if (suite == null) suite = AssetDatabase.LoadAssetAtPath<BenchmarkSuite>("Assets/WFC/Benchmark/Suites/QuickSuite.asset");
             shaders = BenchmarkSuiteEditor.DefaultShaders();
-            minSize = new Vector2(340, 300);
+            minSize = new Vector2(380, 320);
             SceneView.duringSceneGui += DrawSceneLabels;
         }
 
@@ -104,306 +146,369 @@ namespace WFC.Benchmark.Editor
         {
             SceneView.duringSceneGui -= DrawSceneLabels;
             StopJob();
+            StopWorldJob();
         }
+
+        private bool Busy => job != null || worldJob != null || BenchmarkSuiteEditor.IsRunning || ChunkSuiteEditor.IsRunning || EditorApplication.isPlaying;
 
         // ------------------------------------------------------------------ GUI
 
         private void OnGUI()
         {
+            EditorGUIUtility.wideMode = position.width > 400; // vector fields on one line
             scroll = EditorGUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             DrawProblem();
-            EditorGUILayout.Space();
-            DrawVariants();
-            EditorGUILayout.Space();
-            DrawRunControls();
-            EditorGUILayout.Space();
-            DrawResults();
-            EditorGUILayout.Space(12);
-            DrawChunkWorld();
-            EditorGUILayout.Space(12);
-            DrawSuite();
+            EditorGUILayout.Space(4);
+            tab = GUILayout.Toolbar(tab, TabNames, GUILayout.Height(24));
+            EditorGUILayout.Space(4);
+            if (EditorApplication.isPlaying) EditorGUILayout.HelpBox("Leave Play Mode to use the Lab.", MessageType.Info);
+            switch (tab)
+            {
+                case 0: DrawSingleMapTab(); break;
+                case 1: DrawChunkWorldTab(); break;
+                default: DrawBenchmarkTab(); break;
+            }
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField("Editor/Mono numbers: development only. Official numbers: IL2CPP player (ADR-002).", EditorStyles.centeredGreyMiniLabel);
             EditorGUILayout.EndScrollView();
         }
 
+        // ---- shared problem
+
         private void DrawProblem()
         {
-            EditorGUILayout.LabelField("Problem", EditorStyles.boldLabel);
-            tileset = (Tileset)EditorGUILayout.ObjectField("Tileset", tileset, typeof(Tileset), false);
-            floorTile = EditorGUILayout.TextField("Floor tile", floorTile);
-            ceilingTile = EditorGUILayout.TextField("Ceiling tile", ceilingTile);
-            size = EditorGUILayout.Vector3IntField("Size (X, Y, Z)", size);
-            size = Vector3Int.Max(size, Vector3Int.one);
-            int cells = size.x * size.y * size.z;
-            EditorGUILayout.LabelField(" ", $"{cells:N0} cells");
+            using (Section("Problem"))
+            {
+                tileset = (Tileset)EditorGUILayout.ObjectField("Tileset", tileset, typeof(Tileset), false);
+                TwoFields("Floor / ceiling tile", ref floorTile, ref ceilingTile);
+                size = Vector3Int.Max(EditorGUILayout.Vector3IntField(new GUIContent("Size (X, Y, Z)", "Map size; in the Chunk world tab, the chunk size."), size), Vector3Int.one);
+                EditorGUILayout.LabelField(" ", $"{size.x * size.y * size.z:N0} cells", EditorStyles.miniLabel);
 
-            randomSeed = EditorGUILayout.Toggle(new GUIContent("Random seed", "Pick a new seed on every Generate (shown below)."), randomSeed);
-            using (new EditorGUI.DisabledScope(randomSeed))
-                seed = EditorGUILayout.IntField("Seed", seed);
-            runsPerVariant = Mathf.Max(1, EditorGUILayout.IntField(new GUIContent("Runs per variant",
-                "Seeds seed .. seed + runs - 1, the same for every variant. The map shown is the first seed's."), runsPerVariant));
-            warmup = EditorGUILayout.Toggle(new GUIContent("Warm-up run",
-                "One untimed run per variant first (JIT, shader compilation, buffer allocation), like the benchmark."), warmup);
-            maxSeconds = EditorGUILayout.FloatField("Budget: seconds", maxSeconds);
-            maxAttempts = EditorGUILayout.IntField("Budget: attempts", maxAttempts);
+                Rect r = EditorGUILayout.GetControlRect();
+                r = EditorGUI.PrefixLabel(r, new GUIContent("Seed", "First seed. Random picks a new one on every Generate."));
+                float toggleW = 80;
+                using (new EditorGUI.DisabledScope(randomSeed))
+                    seed = EditorGUI.IntField(new Rect(r.x, r.y, r.width - toggleW - 4, r.height), seed);
+                randomSeed = EditorGUI.ToggleLeft(new Rect(r.xMax - toggleW, r.y, toggleW, r.height), "Random", randomSeed);
+
+                r = EditorGUILayout.GetControlRect();
+                r = EditorGUI.PrefixLabel(r, new GUIContent("Budget", "Per solve: seconds and attempts (per chunk or block in the Chunk world tab)."));
+                float half = (r.width - 4) / 2;
+                float old = EditorGUIUtility.labelWidth;
+                EditorGUIUtility.labelWidth = 28;
+                maxSeconds = Mathf.Max(0.1f, EditorGUI.FloatField(new Rect(r.x, r.y, half, r.height), new GUIContent("s", "Seconds"), maxSeconds));
+                maxAttempts = Mathf.Max(1, EditorGUI.IntField(new Rect(r.x + half + 4, r.y, half, r.height), new GUIContent("att.", "Attempts"), maxAttempts));
+                EditorGUIUtility.labelWidth = old;
+            }
         }
 
-        private void DrawVariants()
+        private static void TwoFields(string label, ref string a, ref string b)
         {
-            EditorGUILayout.LabelField("Variants", EditorStyles.boldLabel);
-            using (new EditorGUILayout.HorizontalScope())
+            Rect r = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), new GUIContent(label));
+            float half = (r.width - 4) / 2;
+            a = EditorGUI.TextField(new Rect(r.x, r.y, half, r.height), a);
+            b = EditorGUI.TextField(new Rect(r.x + half + 4, r.y, half, r.height), b);
+        }
+
+        // ---- single map tab
+
+        private void DrawSingleMapTab()
+        {
+            using (Section("Variants"))
             {
-                if (GUILayout.Button("All")) selected = SolverRegistry.All.Select(e => e.Name).ToList();
-                if (GUILayout.Button("CPU")) selected = SolverRegistry.All.Where(e => !e.UsesGpu).Select(e => e.Name).ToList();
-                if (GUILayout.Button("GPU")) selected = SolverRegistry.All.Where(e => e.UsesGpu).Select(e => e.Name).ToList();
-                if (GUILayout.Button("None")) selected.Clear();
-            }
-            // Families (ADR-012) as blocks, in registry order, flowing down as many columns as fit the window.
-            var families = SolverRegistry.All.GroupBy(e => e.Family).ToList();
-            int lines = families.Sum(f => f.Count() + 1);
-            int columns = Mathf.Clamp((int)((position.width - 20) / VariantColumnWidth), 1, families.Count);
-            int perColumn = (lines + columns - 1) / columns;
-            int next = 0;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                for (int col = 0; col < columns && next < families.Count; col++)
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                    using (new EditorGUILayout.VerticalScope(GUILayout.Width(VariantColumnWidth)))
-                    {
-                        int used = 0;
-                        while (next < families.Count && (used == 0 || used + families[next].Count() + 1 <= perColumn || col == columns - 1))
-                        {
-                            var family = families[next++];
-                            used += family.Count() + 1;
-                            var names = family.Select(e => e.Name).ToList();
-                            bool allOn = names.All(selected.Contains);
-                            // Header toggles the whole family.
-                            if (GUILayout.Button(family.Key, EditorStyles.miniBoldLabel, GUILayout.Width(VariantColumnWidth - 4)))
-                            {
-                                selected.RemoveAll(names.Contains);
-                                if (!allOn) selected.AddRange(names);
-                            }
-                            foreach (string n in names)
-                            {
-                                bool on = selected.Contains(n);
-                                bool now = EditorGUILayout.ToggleLeft(n, on, GUILayout.Width(VariantColumnWidth - 4));
-                                if (now && !on) selected.Add(n);
-                                if (!now && on) selected.Remove(n);
-                            }
-                        }
-                    }
+                    if (GUILayout.Button("All", EditorStyles.miniButtonLeft)) selected = SolverRegistry.All.Select(e => e.Name).ToList();
+                    if (GUILayout.Button("CPU", EditorStyles.miniButtonMid)) selected = SolverRegistry.All.Where(e => !e.UsesGpu).Select(e => e.Name).ToList();
+                    if (GUILayout.Button("GPU", EditorStyles.miniButtonMid)) selected = SolverRegistry.All.Where(e => e.UsesGpu).Select(e => e.Name).ToList();
+                    if (GUILayout.Button("None", EditorStyles.miniButtonRight)) selected.Clear();
                 }
-                GUILayout.FlexibleSpace();
+                DrawFamilyGrid(SolverRegistry.All.Select(e => (e.Name, e.Family)).ToList(), selected);
+                int cells = size.x * size.y * size.z;
+                if (cells > 20000 && (selected.Contains("CPU-List") || selected.Contains("CPU-Bitmask")))
+                    EditorGUILayout.HelpBox("CPU-List / CPU-Bitmask are O(N²): at this size they may run until the budget.", MessageType.Info);
             }
-            int cells = size.x * size.y * size.z;
-            if (cells > 20000 && (selected.Contains("CPU-List") || selected.Contains("CPU-Bitmask")))
-                EditorGUILayout.HelpBox("CPU-List / CPU-Bitmask are O(N²): at this size they may take until the budget.", MessageType.Info);
-        }
 
-        private void DrawRunControls()
-        {
-            EditorGUILayout.LabelField("Display", EditorStyles.boldLabel);
-            showMaps = EditorGUILayout.Toggle("Show maps in scene", showMaps);
-            using (new EditorGUI.DisabledScope(!showMaps))
+            using (Section("Runs"))
             {
-                showBoundary = EditorGUILayout.Toggle("Show floor/ceiling tiles", showBoundary);
-                maxShownCells = EditorGUILayout.IntField(new GUIContent("Max cells shown",
-                    "Larger maps are solved and measured but not instantiated (one GameObject per cell)."), maxShownCells);
-                gapTiles = EditorGUILayout.FloatField("Gap between maps (tiles)", gapTiles);
+                runsPerVariant = Mathf.Max(1, EditorGUILayout.IntField(new GUIContent("Seeds per variant",
+                    "Seeds seed .. seed + n - 1, the same for every variant. The map shown is the first seed's."), runsPerVariant));
+                warmup = EditorGUILayout.Toggle(new GUIContent("Warm-up run",
+                    "One untimed run per variant first (JIT, shader compilation, buffer allocation), like the benchmark."), warmup);
             }
 
-            EditorGUILayout.Space();
+            DrawDisplay();
             if (job != null)
+                DrawProgress((float)job.Done / Mathf.Max(1, job.Total), $"{job.Done}/{job.Total}  {job.Variants[Math.Min(job.VariantIndex, job.Variants.Count - 1)]}", StopJob);
+            else
             {
-                Rect r = EditorGUILayout.GetControlRect(false, 20);
-                EditorGUI.ProgressBar(r, job.Total == 0 ? 0 : (float)job.Done / job.Total,
-                    $"{job.Done}/{job.Total}  {job.Variants[Math.Min(job.VariantIndex, job.Variants.Count - 1)]}");
-                if (GUILayout.Button("Cancel")) StopJob();
-                return;
+                bool ready = tileset != null && selected.Count > 0 && !Busy;
+                string label = selected.Count == 1 ? "Generate" : $"Generate and compare {selected.Count} variants";
+                if (RunButtons(label, ready)) StartJob();
             }
-
-            bool ready = tileset != null && selected.Count > 0 && !EditorApplication.isPlaying && !BenchmarkSuiteEditor.IsRunning;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                using (new EditorGUI.DisabledScope(!ready))
-                    if (GUILayout.Button(selected.Count == 1 ? "Generate" : $"Generate and compare {selected.Count} variants", GUILayout.Height(28)))
-                        StartJob();
-                if (GUILayout.Button("Clear maps", GUILayout.Height(28), GUILayout.MaxWidth(90))) ClearMaps();
-            }
-            if (EditorApplication.isPlaying) EditorGUILayout.HelpBox("Leave Play Mode to use the Lab.", MessageType.Info);
+            DrawResults();
         }
 
         private void DrawResults()
         {
             if (rows.Count == 0) return;
-            EditorGUILayout.LabelField("Results", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField(resultsHeader, EditorStyles.wordWrappedMiniLabel);
-            int noteLines = rows.Count(r => !string.IsNullOrEmpty(r.mapNote) || (r.successes < r.runs && !string.IsNullOrEmpty(r.validation)));
-            resultsScroll = BeginTable(resultsScroll, rows.Count, noteLines);
-            using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
+            using (Section("Results — " + resultsHeader))
             {
-                Header("Variant", 150); Header("Status", 110); Header("OK", 40); Header("Median ms", 75); Header("Min–max ms", 100);
-                Header("Setup / solve / readback (1st)", 190); Header("Attempts", 60); Header("Retries", 55); Header("Contrad.", 60);
-                Header("Dispatches", 70); Header("Syncs", 45); Header("", 50);
+                var cols = new[] { ("Variant", 170f), ("Status", 110f), ("OK", 40f), ("Median ms", 75f), ("Min–max ms", 100f),
+                    ("Setup / solve / readback (1st)", 190f), ("Attempts", 60f), ("Retries", 55f), ("Contrad.", 60f), ("Dispatches", 70f), ("Syncs", 45f), ("", 52f) };
+                int noteLines = rows.Count(r => !string.IsNullOrEmpty(r.mapNote) || (r.successes < r.runs && !string.IsNullOrEmpty(r.validation)));
+                resultsScroll = BeginTable(resultsScroll, rows.Count, noteLines, cols);
+                foreach (Row r in rows)
+                {
+                    bool bad = r.successes < r.runs;
+                    var style = bad ? WarnLabel : EditorStyles.label;
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        Cell(r.variant, cols[0].Item2, style);
+                        GUILayout.Label(new GUIContent(r.status, r.message + (string.IsNullOrEmpty(r.validation) ? "" : "\n" + r.validation)), style, GUILayout.Width(cols[1].Item2));
+                        Cell($"{r.successes}/{r.runs}", cols[2].Item2, style);
+                        Cell(r.successes > 0 ? r.medianMs.ToString("F1") : "–", cols[3].Item2);
+                        Cell(r.successes > 1 ? $"{r.minMs:F1}–{r.maxMs:F1}" : "", cols[4].Item2);
+                        Cell($"{r.setupMs:F1} / {r.solveMs:F1} / {r.readbackMs:F1}", cols[5].Item2);
+                        Cell(r.attempts.ToString(), cols[6].Item2);
+                        Cell(r.retries.ToString(), cols[7].Item2);
+                        Cell(r.contradictions.ToString(), cols[8].Item2);
+                        Cell(r.dispatches.ToString(), cols[9].Item2);
+                        Cell(r.syncs.ToString(), cols[10].Item2);
+                        FrameButton(MapsGroup, r.variant, r.mapNote, cols[11].Item2);
+                    }
+                    if (!string.IsNullOrEmpty(r.mapNote) || (bad && !string.IsNullOrEmpty(r.validation)))
+                        GUILayout.Label("   " + r.mapNote + (bad ? "  " + FirstLine(r.validation) : ""), EditorStyles.miniLabel);
+                }
+                EditorGUILayout.EndScrollView();
+                EditorGUILayout.LabelField("1st = first measured seed. Hover a status for its message.", EditorStyles.miniLabel);
             }
-            foreach (Row r in rows)
+        }
+
+        // ---- chunk world tab
+
+        private void DrawChunkWorldTab()
+        {
+            using (Section("World"))
             {
-                bool bad = r.successes < r.runs;
-                var style = bad ? WarnLabel : EditorStyles.label;
+                Rect r = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), new GUIContent("World size (chunks)"));
+                float half = (r.width - 4) / 2;
+                float old = EditorGUIUtility.labelWidth;
+                EditorGUIUtility.labelWidth = 14;
+                worldChunks.x = Mathf.Max(1, EditorGUI.IntField(new Rect(r.x, r.y, half, r.height), "X", worldChunks.x));
+                worldChunks.y = Mathf.Max(1, EditorGUI.IntField(new Rect(r.x + half + 4, r.y, half, r.height), "Z", worldChunks.y));
+                EditorGUIUtility.labelWidth = old;
+                int chunks = worldChunks.x * worldChunks.y;
+                EditorGUILayout.LabelField(" ", $"{chunks} chunks of {size.x}x{size.y}x{size.z} (the problem size) = " +
+                                                $"{(long)chunks * size.x * size.y * size.z:N0} cells", EditorStyles.miniLabel);
+            }
+
+            using (Section("Seam strategies"))
+            {
+                seamsMultiPass = EditorGUILayout.ToggleLeft(new GUIContent("Multi-pass blocks (ADR-015)",
+                    "4 passes of full-height blocks over a flat background; never leaves a chunk unfinished."), seamsMultiPass);
+                seamsEdges = EditorGUILayout.ToggleLeft(new GUIContent("Neighbour edges (ADR-013, comparison only)",
+                    "Checkerboard waves; most second-wave chunks fail at their corners."), seamsEdges);
+                if (seamsMultiPass && tileset != null && (size.x < 4 || size.z < 4 || (size.x & 1) != 0 || (size.z & 1) != 0))
+                    EditorGUILayout.HelpBox("Multi-pass blocks need even chunk X and Z of at least 4: change the problem size.", MessageType.Warning);
+            }
+
+            using (Section("Methods"))
+            {
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    GUILayout.Label(r.variant, style, GUILayout.Width(150));
-                    GUILayout.Label(new GUIContent(r.status, r.message + (string.IsNullOrEmpty(r.validation) ? "" : "\n" + r.validation)), style, GUILayout.Width(110));
-                    GUILayout.Label($"{r.successes}/{r.runs}", style, GUILayout.Width(40));
-                    GUILayout.Label(r.successes > 0 ? r.medianMs.ToString("F1") : "–", GUILayout.Width(75));
-                    GUILayout.Label(r.successes > 1 ? $"{r.minMs:F1}–{r.maxMs:F1}" : "", GUILayout.Width(100));
-                    GUILayout.Label($"{r.setupMs:F1} / {r.solveMs:F1} / {r.readbackMs:F1}", GUILayout.Width(190));
-                    GUILayout.Label(r.attempts.ToString(), GUILayout.Width(60));
-                    GUILayout.Label(r.retries.ToString(), GUILayout.Width(55));
-                    GUILayout.Label(r.contradictions.ToString(), GUILayout.Width(60));
-                    GUILayout.Label(r.dispatches.ToString(), GUILayout.Width(70));
-                    GUILayout.Label(r.syncs.ToString(), GUILayout.Width(45));
-                    GameObject map = FindMap(r.variant);
-                    using (new EditorGUI.DisabledScope(map == null))
-                        if (GUILayout.Button(new GUIContent("Frame", r.mapNote), GUILayout.Width(50))) Frame(map);
+                    if (GUILayout.Button("Batched", EditorStyles.miniButtonLeft)) selectedChunk = ChunkSolverRegistry.All.Where(e => e.NonBlocking).Select(e => e.Name).ToList();
+                    if (GUILayout.Button("All", EditorStyles.miniButtonMid)) selectedChunk = ChunkSolverRegistry.All.Select(e => e.Name).ToList();
+                    if (GUILayout.Button("None", EditorStyles.miniButtonRight)) selectedChunk.Clear();
                 }
-                if (!string.IsNullOrEmpty(r.mapNote) || (bad && !string.IsNullOrEmpty(r.validation)))
-                    GUILayout.Label("   " + r.mapNote + (bad ? "  " + FirstLine(r.validation) : ""), EditorStyles.miniLabel);
+                DrawFamilyGrid(ChunkSolverRegistry.All.Select(e => (e.Name, e.Family)).ToList(), selectedChunk);
+                if (worldChunks.x * worldChunks.y > 16 && selectedChunk.Any(n => n.StartsWith("Seq:")))
+                    EditorGUILayout.HelpBox("Seq: methods solve one chunk at a time and block the Editor: slow above 16 chunks.", MessageType.Info);
             }
-            EditorGUILayout.EndScrollView();
-            EditorGUILayout.LabelField("1st = first measured seed. Hover a status for its message. Editor/Mono numbers: development only.",
-                EditorStyles.wordWrappedMiniLabel);
+
+            DrawDisplay();
+            int worlds = selectedChunk.Count * ((seamsEdges ? 1 : 0) + (seamsMultiPass ? 1 : 0));
+            if (worldJob != null)
+            {
+                var (entry, strategy) = worldJob.Items[Math.Min(worldJob.Index, worldJob.Items.Count - 1)];
+                DrawProgress((float)worldJob.Index / worldJob.Items.Count, $"{worldJob.Index}/{worldJob.Items.Count}  {entry.Name} [{StrategyShort(strategy)}]", StopWorldJob);
+            }
+            else if (RunButtons(worlds == 1 ? "Generate world" : $"Generate and compare {worlds} worlds", tileset != null && worlds > 0 && !Busy))
+                StartWorldJob();
+            DrawWorldResults();
         }
 
-        /// <summary>Design 002: a chunked world with the Lab's tileset and seed; chunk size = the Lab's size.</summary>
-        private void DrawChunkWorld()
+        private void DrawWorldResults()
         {
-            EditorGUILayout.LabelField("Chunk world (design 002)", EditorStyles.boldLabel);
-            worldChunks = Vector2Int.Max(EditorGUILayout.Vector2IntField("World (chunks X, Z)", worldChunks), Vector2Int.one);
-            string[] names = ChunkSolverRegistry.All.Select(e => e.Name).ToArray();
-            chunkMethod = EditorGUILayout.Popup("Method", Mathf.Clamp(chunkMethod, 0, names.Length - 1), names);
-            seamStrategy = (WFC.Solvers.Chunks.SeamStrategy)EditorGUILayout.EnumPopup(new GUIContent("Seams", "Design 003: ADR-013 neighbour edges or multiPass blocks (needs even chunk X/Z)."), seamStrategy);
-            using (new EditorGUI.DisabledScope(job != null || tileset == null))
-                if (GUILayout.Button("Generate world")) GenerateWorld(ChunkSolverRegistry.All[chunkMethod]);
-            if (!string.IsNullOrEmpty(worldReport)) EditorGUILayout.HelpBox(worldReport, MessageType.None);
-        }
-
-        private void GenerateWorld(ChunkSolverRegistry.Entry entry)
-        {
-            TileTables tables = TileTables.Build(tileset, BenchmarkRun.FindTile(tileset, floorTile), BenchmarkRun.FindTile(tileset, ceilingTile));
-            var spec = new WFC.Solvers.Chunks.ChunkWorldSpec(tables, size.x, size.y, size.z, unchecked((uint)seed));
-            WFC.Solvers.Chunks.WorldResult w;
-            bool multiPass = seamStrategy == WFC.Solvers.Chunks.SeamStrategy.MultiPassBlocks;
-            if (multiPass && !WFC.Solvers.Chunks.MultiPassBlockWorld.CanUse(spec, out string notMultiPass)) { worldReport = "Unsupported: " + notMultiPass; return; }
-            using (var solver = entry.Create(shaders, false))
+            if (worldRows.Count == 0) return;
+            using (Section("Results — " + worldHeader))
             {
-                WfcProblem sample = multiPass ? new WFC.Solvers.Chunks.MultiPassBlockWorld(spec).SampleProblem() : spec.BuildProblem(new WFC.Solvers.Chunks.ChunkCoord(0, 0), _ => null);
-                if (!solver.CanSolve(sample, out string why)) { worldReport = "Unsupported: " + why; return; }
-                var budget = new SolveBudget { MaxSeconds = maxSeconds, MaxAttempts = maxAttempts };
-                w = multiPass
-                    ? WFC.Solvers.Chunks.ChunkWorldGenerator.GenerateGridMultiPass(spec, solver, worldChunks.x, worldChunks.y, budget)
-                    : WFC.Solvers.Chunks.ChunkWorldGenerator.GenerateGrid(spec, solver, worldChunks.x, worldChunks.y, budget);
-            }
-            int count = worldChunks.x * worldChunks.y;
-            worldReport = $"{entry.Name}: {count} chunks in {w.Batches} batches, {w.TotalMs:F1} ms ({count / w.TotalMs * 1000:F0} chunks/s), " +
-                          $"failed {w.FailedChunks} (unsatisfiable {w.UnsatisfiableChunks}), seams " +
-                          $"{(w.Validation.AdjacencyViolations == 0 && w.Validation.BoundaryViolations == 0 ? "valid" : "INVALID")}" +
-                          (multiPass
-                              ? $"; multi-pass: blocks {string.Join("/", w.MultiPass.Blocks)}, failed {w.MultiPass.TotalFailed}, background columns {w.BackgroundColumns}"
-                              : w.BatchLog.Count > 0 ? $"; wave 1: {w.BatchLog[0].Chunks} chunks in {w.BatchLog[0].Ms:F1} ms" : "");
-            if (!showMaps) return;
-            var (problem, tiles) = spec.Assemble(worldChunks.x, worldChunks.y, w.TilesOf);
-            if (problem.CellCount > maxShownCells) { worldReport += $"\nnot shown: {problem.CellCount:N0} cells > Max cells shown"; return; }
-            ClearMaps();
-            GameObject root = FindRoot(true);
-            var holder = new GameObject("World " + entry.Name);
-            holder.transform.SetParent(root.transform, false);
-            var skip = new HashSet<int>();
-            if (!showBoundary)
-            {
-                if (tables.FloorTile >= 0) skip.Add(tables.FloorTile);
-                if (tables.CeilingTile >= 0) skip.Add(tables.CeilingTile);
-            }
-            MapPresenter.Present(problem, tiles, tileset.tileSize, holder.transform, skip);
-            foreach (Transform t in holder.GetComponentsInChildren<Transform>(true))
-                t.gameObject.hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild;
-            Frame(holder);
-        }
-
-        private void DrawSuite()
-        {
-            EditorGUILayout.LabelField("Benchmark suite", EditorStyles.boldLabel);
-            suite = (BenchmarkSuite)EditorGUILayout.ObjectField("Suite", suite, typeof(BenchmarkSuite), false);
-            if (suite != null)
-            {
-                List<string> errors = BenchmarkRun.Check(suite);
-                EditorGUILayout.LabelField(" ", $"{suite.TotalRuns():N0} runs (warm-ups included)");
-                foreach (string e in errors) EditorGUILayout.HelpBox(e, MessageType.Error);
-                using (new EditorGUILayout.HorizontalScope())
+                var cols = new[] { ("Method", 225f), ("Seams", 70f), ("Status", 70f), ("Chunks OK", 70f), ("Seams valid", 75f),
+                    ("Total ms", 62f), ("Chunks/s", 62f), ("Failed blocks", 82f), ("Bg. columns", 75f), ("Redo", 40f),
+                    ("Blocks per pass", 115f), ("Main ms", 55f), ("Batches", 52f), ("", 52f) };
+                int noteLines = worldRows.Count(r => !string.IsNullOrEmpty(r.mapNote));
+                worldScroll = BeginTable(worldScroll, worldRows.Count, noteLines, cols);
+                foreach (WorldRow r in worldRows)
                 {
-                    using (new EditorGUI.DisabledScope(errors.Count > 0 || job != null || BenchmarkSuiteEditor.IsRunning || EditorApplication.isPlaying))
-                        if (GUILayout.Button("Run suite in Editor")) BenchmarkSuiteEditor.StartEditorRun(suite);
-                    if (GUILayout.Button("Select asset", GUILayout.Width(90))) Selection.activeObject = suite;
+                    var style = r.Ok ? EditorStyles.label : WarnLabel;
+                    bool done = r.status == "Done", mp = done && r.multiPass;
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        Cell(r.method, cols[0].Item2, style);
+                        Cell(r.strategy, cols[1].Item2, style);
+                        GUILayout.Label(new GUIContent(r.status, r.message), style, GUILayout.Width(cols[2].Item2));
+                        GUILayout.Label(new GUIContent(done ? $"{r.chunks - r.failed}/{r.chunks}" : "", done ? $"{r.failed} failed, {r.unsatisfiable} of them unsatisfiable before solving" : ""),
+                            style, GUILayout.Width(cols[3].Item2));
+                        Cell(done ? (r.seamsValid ? "yes" : "NO") : "", cols[4].Item2, style);
+                        Cell(done ? r.totalMs.ToString("F0") : "", cols[5].Item2);
+                        Cell(done ? (r.chunks / Math.Max(r.totalMs, 1e-6) * 1000).ToString("F0") : "", cols[6].Item2);
+                        Cell(mp ? r.failedBlocks.ToString() : "–", cols[7].Item2);
+                        Cell(mp ? r.backgroundColumns.ToString() : "–", cols[8].Item2);
+                        Cell(mp ? r.redo.ToString("F1") : "–", cols[9].Item2);
+                        Cell(mp ? r.blocks : "–", cols[10].Item2);
+                        Cell(done ? r.mainMs.ToString("F0") : "", cols[11].Item2);
+                        Cell(done ? r.batches.ToString() : "", cols[12].Item2);
+                        FrameButton(WorldsGroup, r.Key, r.mapNote, cols[13].Item2);
+                    }
+                    if (!string.IsNullOrEmpty(r.mapNote)) GUILayout.Label("   " + r.mapNote, EditorStyles.miniLabel);
                 }
+                EditorGUILayout.EndScrollView();
+                EditorGUILayout.LabelField("Redo = cells solved per delivered cell (multi-pass blocks outside the grid included). " +
+                                           "Bg. columns = columns still showing the flat background. Hover Chunks OK / Status for details.", EditorStyles.wordWrappedMiniLabel);
             }
-            if (BenchmarkSuiteEditor.IsRunning) EditorGUILayout.HelpBox("Suite running (progress bar; Cancel stops it).", MessageType.Info);
+        }
 
-            // Show the summary of the last run (or any chosen results folder).
+        private static string StrategyShort(SeamStrategy s) => s == SeamStrategy.MultiPassBlocks ? "Multi-pass" : "Edges";
+
+        // ---- benchmark tab
+
+        private void DrawBenchmarkTab()
+        {
+            using (Section("Single-map suite"))
+            {
+                suite = (BenchmarkSuite)EditorGUILayout.ObjectField("Suite", suite, typeof(BenchmarkSuite), false);
+                if (suite != null)
+                {
+                    List<string> errors = BenchmarkRun.Check(suite);
+                    EditorGUILayout.LabelField(" ", $"{suite.TotalRuns():N0} runs (warm-ups included)", EditorStyles.miniLabel);
+                    foreach (string e in errors) EditorGUILayout.HelpBox(e, MessageType.Error);
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        using (new EditorGUI.DisabledScope(errors.Count > 0 || Busy))
+                            if (GUILayout.Button("Run in Editor")) BenchmarkSuiteEditor.StartEditorRun(suite);
+                        if (GUILayout.Button("Select asset", GUILayout.Width(90))) Selection.activeObject = suite;
+                    }
+                }
+                if (BenchmarkSuiteEditor.IsRunning) EditorGUILayout.HelpBox("Suite running (progress bar; Cancel stops it).", MessageType.Info);
+            }
+
+            using (Section("Chunk suite"))
+            {
+                chunkSuite = (ChunkSuite)EditorGUILayout.ObjectField("Suite", chunkSuite, typeof(ChunkSuite), false);
+                if (chunkSuite != null)
+                {
+                    int worlds = chunkSuite.EnabledTilesets().Count() * chunkSuite.worldSizes.Count * chunkSuite.EnabledMethods().Count()
+                                 * chunkSuite.seamStrategies.Count * (chunkSuite.Seeds().Length + chunkSuite.WarmupSeeds().Length);
+                    EditorGUILayout.LabelField(" ", $"{worlds:N0} worlds ahead of time (warm-ups included); strategies: " +
+                                                    string.Join(", ", chunkSuite.seamStrategies.Select(StrategyShort)), EditorStyles.miniLabel);
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        using (new EditorGUI.DisabledScope(Busy))
+                        {
+                            if (GUILayout.Button("Run ahead of time")) ChunkSuiteEditor.StartAheadOfTime(chunkSuite);
+                            if (GUILayout.Button(new GUIContent("Run live streaming", "Opens the streaming scene and enters Play Mode."))) ChunkSuiteEditor.StartStreaming(chunkSuite);
+                        }
+                        if (GUILayout.Button("Select asset", GUILayout.Width(90))) Selection.activeObject = chunkSuite;
+                    }
+                }
+                if (ChunkSuiteEditor.IsRunning) EditorGUILayout.HelpBox("Chunk suite running (progress bar; Cancel stops it).", MessageType.Info);
+            }
+
+            DrawSummaryViewer();
+        }
+
+        private static readonly string[] SummaryFiles = { "summary.csv", "chunk_summary.csv", "streaming_summary.csv" };
+
+        private void DrawSummaryViewer()
+        {
+            // Follow the latest run of either suite.
             if (BenchmarkSuiteEditor.LastOutputDirectory != lastSeenRun)
             {
                 lastSeenRun = BenchmarkSuiteEditor.LastOutputDirectory;
                 if (!string.IsNullOrEmpty(lastSeenRun)) { summaryFolder = lastSeenRun; summaryLoadedFrom = null; }
             }
-            EditorGUILayout.LabelField("Results folder", string.IsNullOrEmpty(summaryFolder) ? "–" : Path.GetFileName(summaryFolder));
-            using (new EditorGUILayout.HorizontalScope())
+            if (ChunkSuiteEditor.LastOutputDirectory != lastSeenChunkRun)
             {
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("Choose…", GUILayout.Width(70)))
-                {
-                    string start = Directory.Exists(BenchmarkRun.ResolveOutputRoot("BenchmarkResults")) ? BenchmarkRun.ResolveOutputRoot("BenchmarkResults") : "";
-                    string f = EditorUtility.OpenFolderPanel("Benchmark results folder", start, "");
-                    if (!string.IsNullOrEmpty(f)) { summaryFolder = f; summaryLoadedFrom = null; }
-                }
-                using (new EditorGUI.DisabledScope(!Directory.Exists(summaryFolder ?? "")))
-                    if (GUILayout.Button("Open", GUILayout.Width(50))) EditorUtility.RevealInFinder(Path.Combine(summaryFolder, "runs.csv"));
+                lastSeenChunkRun = ChunkSuiteEditor.LastOutputDirectory;
+                if (!string.IsNullOrEmpty(lastSeenChunkRun)) { summaryFolder = lastSeenChunkRun; summaryLoadedFrom = null; }
             }
-            if (summaryLoadedFrom != summaryFolder) LoadSummary();
-            if (summary == null || summary.Count < 2) return;
 
-            string[] head = summary[0];
-            summaryScroll = BeginTable(summaryScroll, summary.Count - 1, 0);
-            using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
-                foreach (string h in head) Header(h, ColumnWidth(h));
-            for (int i = 1; i < summary.Count; i++)
+            using (Section("Results viewer"))
+            {
                 using (new EditorGUILayout.HorizontalScope())
-                    for (int c = 0; c < head.Length && c < summary[i].Length; c++)
-                        GUILayout.Label(summary[i][c], GUILayout.Width(ColumnWidth(head[c])));
-            EditorGUILayout.EndScrollView();
-            EditorGUILayout.LabelField("summary.csv: medians over successful measured runs. Statistics: Tools/benchmark/aggregate.py.",
-                EditorStyles.wordWrappedMiniLabel);
+                {
+                    EditorGUILayout.LabelField("Folder", string.IsNullOrEmpty(summaryFolder) ? "–" : Path.GetFileName(summaryFolder));
+                    if (GUILayout.Button(new GUIContent("Latest", "Newest results folder with a summary"), EditorStyles.miniButtonLeft, GUILayout.Width(52)))
+                    {
+                        string latest = LatestResultsFolder();
+                        if (latest != null) { summaryFolder = latest; summaryLoadedFrom = null; }
+                    }
+                    if (GUILayout.Button("Choose…", EditorStyles.miniButtonMid, GUILayout.Width(64)))
+                    {
+                        string root = BenchmarkRun.ResolveOutputRoot("BenchmarkResults");
+                        string f = EditorUtility.OpenFolderPanel("Benchmark results folder", Directory.Exists(root) ? root : "", "");
+                        if (!string.IsNullOrEmpty(f)) { summaryFolder = f; summaryLoadedFrom = null; }
+                    }
+                    using (new EditorGUI.DisabledScope(!Directory.Exists(summaryFolder ?? "")))
+                    {
+                        if (GUILayout.Button("Reload", EditorStyles.miniButtonMid, GUILayout.Width(52))) summaryLoadedFrom = null;
+                        if (GUILayout.Button("Open", EditorStyles.miniButtonRight, GUILayout.Width(44))) EditorUtility.RevealInFinder(summaryFolder);
+                    }
+                }
+                if (summaryLoadedFrom != summaryFolder) LoadSummary();
+                if (string.IsNullOrEmpty(summaryFolder)) { EditorGUILayout.LabelField("Run a suite, or pick Latest / Choose… for a results folder.", EditorStyles.miniLabel); return; }
+                if (summary == null || summary.Count < 2)
+                {
+                    EditorGUILayout.HelpBox("No summary in this folder (" + string.Join(", ", SummaryFiles) + "). Chunk ahead-of-time runs: " +
+                                            "python Tools/benchmark/chunk_summary.py <folder> writes chunk_summary.csv.", MessageType.None);
+                    return;
+                }
+
+                string[] head = summary[0];
+                var cols = head.Select(h => (h, ColumnWidth(h))).ToArray();
+                EditorGUILayout.LabelField(summaryFile, EditorStyles.miniBoldLabel);
+                summaryScroll = BeginTable(summaryScroll, summary.Count - 1, 0, cols);
+                for (int i = 1; i < summary.Count; i++)
+                    using (new EditorGUILayout.HorizontalScope())
+                        for (int c = 0; c < head.Length && c < summary[i].Length; c++)
+                            Cell(summary[i][c], cols[c].Item2);
+                EditorGUILayout.EndScrollView();
+                EditorGUILayout.LabelField("Medians over successful measured runs. Statistics: Tools/benchmark/aggregate.py, chunk_summary.py.",
+                    EditorStyles.wordWrappedMiniLabel);
+            }
         }
 
-        /// <summary>
-        /// Horizontal-only scroll area sized to its rows, so a wide table scrolls sideways instead of widening the window's
-        /// layout (which squeezes or clips every other control). Close with EndScrollView.
-        /// </summary>
-        private static Vector2 BeginTable(Vector2 pos, int rows, int noteLines)
+        private static string LatestResultsFolder()
         {
-            float line = EditorGUIUtility.singleLineHeight + 3;
-            float height = 22 + rows * line + noteLines * 14 + 16; // toolbar header + rows + notes + scrollbar
-            return EditorGUILayout.BeginScrollView(pos, false, false, GUI.skin.horizontalScrollbar, GUIStyle.none, GUIStyle.none,
-                GUILayout.Height(height));
+            string root = BenchmarkRun.ResolveOutputRoot("BenchmarkResults");
+            if (!Directory.Exists(root)) return null;
+            return Directory.GetDirectories(root)
+                .Where(d => SummaryFiles.Any(f => File.Exists(Path.Combine(d, f))))
+                .OrderByDescending(Directory.GetLastWriteTimeUtc).FirstOrDefault();
         }
 
-        private static string FirstLine(string s) => s == null ? "" : s.Split('\n')[0];
-
-        private static float ColumnWidth(string h) => h == "variant" ? 150 : h == "tileset" ? 70 : h.Length <= 2 ? 32 : 90;
+        private static float ColumnWidth(string h) =>
+            h == "variant" || h == "method" ? 230 : h == "tileset" ? 70 : h == "family" ? 140 : h == "strategy" ? 110 : h.Length <= 2 ? 32 : Mathf.Max(60, h.Length * 6.5f);
 
         private void LoadSummary()
         {
             summaryLoadedFrom = summaryFolder;
             summary = null;
-            string path = string.IsNullOrEmpty(summaryFolder) ? null : Path.Combine(summaryFolder, "summary.csv");
-            if (path == null || !File.Exists(path)) return;
+            summaryFile = null;
+            if (string.IsNullOrEmpty(summaryFolder)) return;
+            string path = SummaryFiles.Select(f => Path.Combine(summaryFolder, f)).FirstOrDefault(File.Exists);
+            if (path == null) return;
+            summaryFile = Path.GetFileName(path);
             summary = File.ReadAllLines(path).Where(l => l.Length > 0).Select(SplitCsv).ToList();
             foreach (string[] row in summary.Skip(1))
                 for (int c = 0; c < row.Length; c++)
@@ -434,27 +539,166 @@ namespace WFC.Benchmark.Editor
             return cols.ToArray();
         }
 
+        // ---- shared GUI pieces
+
+        private void DrawDisplay()
+        {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                displayFoldout = EditorGUILayout.Foldout(displayFoldout, "Display in Scene view", true, BoldFoldout);
+                if (!displayFoldout) return;
+                showMaps = EditorGUILayout.Toggle("Show in scene", showMaps);
+                using (new EditorGUI.DisabledScope(!showMaps))
+                {
+                    showBoundary = EditorGUILayout.Toggle("Floor/ceiling tiles", showBoundary);
+                    maxShownCells = Mathf.Max(1, EditorGUILayout.IntField(new GUIContent("Max cells shown",
+                        "Larger results are solved and measured but not instantiated (one GameObject per cell)."), maxShownCells));
+                    gapTiles = Mathf.Max(0, EditorGUILayout.FloatField("Gap between results (tiles)", gapTiles));
+                }
+            }
+        }
+
+        /// <summary>Main action + Clear; returns true when the main action was clicked.</summary>
+        private bool RunButtons(string label, bool enabled)
+        {
+            EditorGUILayout.Space(2);
+            bool clicked;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(!enabled))
+                    clicked = GUILayout.Button(label, GUILayout.Height(28));
+                if (GUILayout.Button(new GUIContent("Clear scene", "Remove every Lab object from the scene."), GUILayout.Height(28), GUILayout.Width(90))) ClearScene();
+            }
+            EditorGUILayout.Space(2);
+            return clicked;
+        }
+
+        private static void DrawProgress(float fraction, string text, Action cancel)
+        {
+            EditorGUILayout.Space(2);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUI.ProgressBar(EditorGUILayout.GetControlRect(false, 28), fraction, text);
+                if (GUILayout.Button("Cancel", GUILayout.Height(28), GUILayout.Width(90))) cancel();
+            }
+            EditorGUILayout.Space(2);
+        }
+
+        /// <summary>Boxed section with a bold title; dispose to close.</summary>
+        private static IDisposable Section(string title)
+        {
+            var scope = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
+            return scope;
+        }
+
+        /// <summary>
+        /// Selectable names grouped in family blocks (ADR-012), in registry order, flowing down as many columns as fit.
+        /// Clicking a family header toggles the whole family.
+        /// </summary>
+        private void DrawFamilyGrid(List<(string name, string family)> entries, List<string> chosen)
+        {
+            var families = entries.GroupBy(e => e.family).ToList();
+            float colWidth = Mathf.Max(VariantColumnWidth, entries.Max(e => EditorStyles.label.CalcSize(new GUIContent(e.name)).x) + 28);
+            int lines = families.Sum(f => f.Count() + 1);
+            int columns = Mathf.Clamp((int)((position.width - 30) / colWidth), 1, families.Count);
+            int perColumn = (lines + columns - 1) / columns;
+            int next = 0;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                for (int col = 0; col < columns && next < families.Count; col++)
+                {
+                    using (new EditorGUILayout.VerticalScope(GUILayout.Width(colWidth)))
+                    {
+                        int used = 0;
+                        while (next < families.Count && (used == 0 || used + families[next].Count() + 1 <= perColumn || col == columns - 1))
+                        {
+                            var family = families[next++];
+                            used += family.Count() + 1;
+                            var names = family.Select(e => e.name).ToList();
+                            bool allOn = names.All(chosen.Contains);
+                            if (GUILayout.Button(new GUIContent(family.Key, "Toggle the whole family"), EditorStyles.miniBoldLabel, GUILayout.Width(colWidth - 4)))
+                            {
+                                chosen.RemoveAll(names.Contains);
+                                if (!allOn) chosen.AddRange(names);
+                            }
+                            foreach (string n in names)
+                            {
+                                bool on = chosen.Contains(n);
+                                bool now = EditorGUILayout.ToggleLeft(n, on, GUILayout.Width(colWidth - 4));
+                                if (now && !on) chosen.Add(n);
+                                if (!now && on) chosen.Remove(n);
+                            }
+                        }
+                    }
+                }
+                GUILayout.FlexibleSpace();
+            }
+        }
+
+        /// <summary>
+        /// Scroll area sized to its rows plus a header (at most maxRows tall), so a wide table scrolls sideways instead of
+        /// widening the window's layout, and a long one scrolls inside itself. Close with EndScrollView.
+        /// </summary>
+        private static Vector2 BeginTable(Vector2 pos, int rows, int noteLines, (string, float)[] columns, int maxRows = 15)
+        {
+            float line = EditorGUIUtility.singleLineHeight + 3;
+            bool tall = rows + noteLines > maxRows; // long tables get their own vertical scrollbar
+            float height = 22 + (tall ? maxRows * line : rows * line + noteLines * 14) + 16; // header + rows + notes + scrollbar
+            pos = EditorGUILayout.BeginScrollView(pos, false, false, GUI.skin.horizontalScrollbar, tall ? GUI.skin.verticalScrollbar : GUIStyle.none,
+                GUIStyle.none, GUILayout.Height(height));
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
+                foreach (var (text, width) in columns) GUILayout.Label(text, EditorStyles.miniBoldLabel, GUILayout.Width(width));
+            return pos;
+        }
+
+        private static void Cell(string text, float width, GUIStyle style = null) =>
+            GUILayout.Label(text, style ?? EditorStyles.label, GUILayout.Width(width));
+
+        private static void FrameButton(string group, string name, string note, float width)
+        {
+            GameObject map = FindChild(group, name);
+            using (new EditorGUI.DisabledScope(map == null))
+                if (GUILayout.Button(new GUIContent("Frame", string.IsNullOrEmpty(note) ? "Select and frame in the Scene view" : note), EditorStyles.miniButton, GUILayout.Width(width)))
+                    Frame(map);
+        }
+
+        private static string FirstLine(string s) => s == null ? "" : s.Split('\n')[0];
+
+        private static GUIStyle boldFoldout;
+        private static GUIStyle BoldFoldout => boldFoldout ??= new GUIStyle(EditorStyles.foldout) { fontStyle = FontStyle.Bold };
         private static GUIStyle warnLabel;
         private static GUIStyle WarnLabel => warnLabel ??= new GUIStyle(EditorStyles.label) { normal = { textColor = new Color(1f, 0.55f, 0.2f) } };
 
-        private static void Header(string text, float width) => GUILayout.Label(text, EditorStyles.miniBoldLabel, GUILayout.Width(width));
+        private void NewSeed(int count)
+        {
+            if (randomSeed) seed = UnityEngine.Random.Range(1, int.MaxValue - count);
+        }
 
-        // ------------------------------------------------------------------ Running
+        private TileTables BuildTables()
+        {
+            try { return TileTables.Build(tileset, BenchmarkRun.FindTile(tileset, floorTile), BenchmarkRun.FindTile(tileset, ceilingTile)); }
+            catch (Exception ex) { Debug.LogException(ex); return null; }
+        }
+
+        private HashSet<int> HiddenTiles(TileTables t)
+        {
+            var skip = new HashSet<int>();
+            if (!showBoundary)
+            {
+                if (t.FloorTile >= 0) skip.Add(t.FloorTile);
+                if (t.CeilingTile >= 0) skip.Add(t.CeilingTile);
+            }
+            return skip;
+        }
+
+        // ------------------------------------------------------------------ Single map job
 
         private void StartJob()
         {
-            if (randomSeed) seed = UnityEngine.Random.Range(1, int.MaxValue - runsPerVariant);
-            TileTables tables;
-            try
-            {
-                tables = TileTables.Build(tileset, BenchmarkRun.FindTile(tileset, floorTile), BenchmarkRun.FindTile(tileset, ceilingTile));
-            }
-            catch (Exception ex)
-            {
-                Debug.LogException(ex);
-                return;
-            }
-
+            NewSeed(runsPerVariant);
+            TileTables tables = BuildTables();
+            if (tables == null) return;
             // Registry order, so the table and the scene always list variants the same way.
             var variants = SolverRegistry.All.Select(e => e.Name).Where(selected.Contains).ToList();
             job = new Job
@@ -466,7 +710,7 @@ namespace WFC.Benchmark.Editor
             };
             job.Total = variants.Count * (runsPerVariant + (warmup ? 1 : 0));
             rows.Clear();
-            ClearMaps();
+            ClearScene();
             resultsHeader = $"{tileset.name} {size.x}x{size.y}x{size.z}, seed{(runsPerVariant > 1 ? "s" : "")} {seed}" +
                             (runsPerVariant > 1 ? $"..{seed + runsPerVariant - 1}" : "");
             EditorApplication.update += Step;
@@ -486,15 +730,8 @@ namespace WFC.Benchmark.Editor
         private void Step()
         {
             if (job == null) { EditorApplication.update -= Step; return; }
-            try
-            {
-                StepOnce();
-            }
-            catch (Exception ex)
-            {
-                Debug.LogException(ex);
-                StopJob();
-            }
+            try { StepOnce(); }
+            catch (Exception ex) { Debug.LogException(ex); StopJob(); }
             Repaint();
         }
 
@@ -593,24 +830,6 @@ namespace WFC.Benchmark.Editor
             return row;
         }
 
-        // ------------------------------------------------------------------ Scene
-
-        private static GameObject FindRoot(bool create)
-        {
-            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            foreach (GameObject go in scene.GetRootGameObjects())
-                if (go.name == RootName) return go;
-            if (!create) return null;
-            var root = new GameObject(RootName) { hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild };
-            return root;
-        }
-
-        private static GameObject FindMap(string variant)
-        {
-            Transform t = FindRoot(false)?.transform.Find(variant);
-            return t == null ? null : t.gameObject;
-        }
-
         private void PresentMap(Row row, int index)
         {
             float tile = tileset.tileSize;
@@ -621,24 +840,176 @@ namespace WFC.Benchmark.Editor
             if (job.ShownMap == null) { row.mapNote = "no map returned"; return; }
             if (cells > maxShownCells) { row.mapNote = $"not shown: {cells:N0} cells > {maxShownCells:N0} (Max cells shown)"; return; }
 
-            GameObject root = FindRoot(true);
-            var holder = new GameObject(row.variant);
-            holder.transform.SetParent(root.transform, false);
-            holder.transform.localPosition = origin;
-            var skip = new HashSet<int>();
-            if (!showBoundary)
-            {
-                if (job.Tables.FloorTile >= 0) skip.Add(job.Tables.FloorTile);
-                if (job.Tables.CeilingTile >= 0) skip.Add(job.Tables.CeilingTile);
-            }
-            MapPresenter.Present(job.Problem, job.ShownMap, tile, holder.transform, skip);
+            GameObject holder = NewHolder(MapsGroup, row.variant, origin);
+            MapPresenter.Present(job.Problem, job.ShownMap, tile, holder.transform, HiddenTiles(job.Tables));
             int unassigned = job.ShownMap.Count(t => t < 0);
             if (unassigned > 0) row.mapNote = $"{unassigned:N0} undecided cells left empty";
-            foreach (Transform t in holder.GetComponentsInChildren<Transform>(true))
+            MarkDontSave(holder);
+        }
+
+        // ------------------------------------------------------------------ Chunk world job
+
+        private void StartWorldJob()
+        {
+            NewSeed(1);
+            TileTables tables = BuildTables();
+            if (tables == null) return;
+            var strategies = new List<SeamStrategy>();
+            if (seamsMultiPass) strategies.Add(SeamStrategy.MultiPassBlocks);
+            if (seamsEdges) strategies.Add(SeamStrategy.NeighbourEdges);
+            // Registry order, each method once per strategy.
+            var items = ChunkSolverRegistry.All.Where(e => selectedChunk.Contains(e.Name))
+                .SelectMany(e => strategies.Select(s => (e, s))).ToList();
+            worldJob = new WorldJob
+            {
+                Tables = tables,
+                Spec = new ChunkWorldSpec(tables, size.x, size.y, size.z, unchecked((uint)seed)),
+                Items = items,
+            };
+            worldRows.Clear();
+            ClearScene();
+            worldHeader = $"{tileset.name}, {worldChunks.x}x{worldChunks.y} chunks of {size.x}x{size.y}x{size.z}, seed {seed}";
+            EditorApplication.update += StepWorld;
+        }
+
+        private void StopWorldJob()
+        {
+            if (worldJob == null) return;
+            worldJob.Cancel.Cancel();
+            worldJob = null;
+            EditorApplication.update -= StepWorld;
+            Repaint();
+        }
+
+        /// <summary>One world per Editor update (a world is generated synchronously).</summary>
+        private void StepWorld()
+        {
+            if (worldJob == null) { EditorApplication.update -= StepWorld; return; }
+            if (worldJob.Index >= worldJob.Items.Count)
+            {
+                worldJob = null;
+                EditorApplication.update -= StepWorld;
+                SceneView.RepaintAll();
+                Repaint();
+                return;
+            }
+            var (entry, strategy) = worldJob.Items[worldJob.Index];
+            try
+            {
+                WorldRow row = GenerateWorld(entry, strategy, worldRows.Count);
+                worldRows.Add(row);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                worldRows.Add(new WorldRow { method = entry.Name, strategy = StrategyShort(strategy), status = "Error", message = ex.Message, mapNote = ex.Message });
+            }
+            if (worldJob != null) worldJob.Index++;
+            Repaint();
+        }
+
+        private WorldRow GenerateWorld(ChunkSolverRegistry.Entry entry, SeamStrategy strategy, int index)
+        {
+            ChunkWorldSpec spec = worldJob.Spec;
+            bool multiPass = strategy == SeamStrategy.MultiPassBlocks;
+            var row = new WorldRow { method = entry.Name, strategy = StrategyShort(strategy), multiPass = multiPass };
+            float tile = tileset.tileSize;
+            Vector3 origin = new Vector3(index * (worldChunks.x * size.x + gapTiles) * tile, 0, 0);
+            row.labelPosition = origin + new Vector3(worldChunks.x * size.x * tile * 0.5f, (size.y + 1.5f) * tile, -tile);
+
+            if (multiPass && !MultiPassBlockWorld.CanUse(spec, out string notMultiPass))
+            {
+                row.status = "Unsupported"; row.message = row.mapNote = notMultiPass;
+                return row;
+            }
+            WorldResult w;
+            using (IChunkBatchSolver solver = entry.Create(shaders, false))
+            {
+                WfcProblem sample = multiPass ? new MultiPassBlockWorld(spec).SampleProblem() : spec.BuildProblem(new ChunkCoord(0, 0), _ => null);
+                if (!solver.CanSolve(sample, out string why))
+                {
+                    row.status = "Unsupported"; row.message = row.mapNote = why;
+                    return row;
+                }
+                var budget = new SolveBudget { MaxSeconds = maxSeconds, MaxAttempts = maxAttempts, Cancellation = worldJob.Cancel.Token };
+                w = multiPass
+                    ? ChunkWorldGenerator.GenerateGridMultiPass(spec, solver, worldChunks.x, worldChunks.y, budget)
+                    : ChunkWorldGenerator.GenerateGrid(spec, solver, worldChunks.x, worldChunks.y, budget);
+            }
+
+            row.status = "Done";
+            row.chunks = worldChunks.x * worldChunks.y;
+            row.failed = w.FailedChunks;
+            row.unsatisfiable = w.UnsatisfiableChunks;
+            row.seamsValid = w.Validation.AdjacencyViolations == 0 && w.Validation.BoundaryViolations == 0;
+            row.totalMs = w.TotalMs;
+            row.mainMs = w.MainThreadMs;
+            row.batches = w.Batches;
+            row.dispatches = w.GpuDispatches;
+            if (multiPass)
+            {
+                MultiPassStats s = w.MultiPass;
+                row.blocks = string.Join(" / ", s.Blocks);
+                row.failedBlocks = s.TotalFailed;
+                row.backgroundColumns = w.BackgroundColumns;
+                row.redo = s.CellsSolved / (double)Math.Max(1, (long)(row.chunks - row.failed) * spec.CellsPerChunk);
+            }
+            row.message = w.Validation.ToString();
+            string line = $"[Lab] world {row.Key} {worldHeader}: {row.chunks - row.failed}/{row.chunks} chunks, seams {(row.seamsValid ? "valid" : "INVALID")}, " +
+                          $"{row.totalMs:F0} ms" + (multiPass ? $", blocks {row.blocks}, failed blocks {row.failedBlocks}, background columns {row.backgroundColumns}" : "");
+            if (row.Ok) Debug.Log(line); else Debug.LogWarning(line);
+
+            if (!showMaps) return row;
+            var (problem, tiles) = spec.Assemble(worldChunks.x, worldChunks.y, w.TilesOf);
+            if (problem.CellCount > maxShownCells) { row.mapNote = $"not shown: {problem.CellCount:N0} cells > {maxShownCells:N0} (Max cells shown)"; return row; }
+            GameObject holder = NewHolder(WorldsGroup, row.Key, origin);
+            MapPresenter.Present(problem, tiles, tile, holder.transform, HiddenTiles(worldJob.Tables));
+            if (row.failed > 0) row.mapNote = $"{row.failed} failed chunks left empty";
+            MarkDontSave(holder);
+            return row;
+        }
+
+        // ------------------------------------------------------------------ Scene
+
+        private const string MapsGroup = "Maps", WorldsGroup = "Worlds";
+
+        private static GameObject FindRoot(bool create)
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            foreach (GameObject go in scene.GetRootGameObjects())
+                if (go.name == RootName) return go;
+            if (!create) return null;
+            return new GameObject(RootName) { hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild };
+        }
+
+        private static GameObject FindChild(string group, string name)
+        {
+            Transform t = FindRoot(false)?.transform.Find(group)?.Find(name);
+            return t == null ? null : t.gameObject;
+        }
+
+        private static GameObject NewHolder(string group, string name, Vector3 origin)
+        {
+            Transform root = FindRoot(true).transform;
+            Transform g = root.Find(group);
+            if (g == null)
+            {
+                g = new GameObject(group).transform;
+                g.SetParent(root, false);
+            }
+            var holder = new GameObject(name);
+            holder.transform.SetParent(g, false);
+            holder.transform.localPosition = origin;
+            return holder;
+        }
+
+        private static void MarkDontSave(GameObject holder)
+        {
+            foreach (Transform t in holder.transform.root.GetComponentsInChildren<Transform>(true))
                 t.gameObject.hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild;
         }
 
-        private void ClearMaps()
+        private void ClearScene()
         {
             GameObject root = FindRoot(false);
             if (root != null) DestroyImmediate(root);
@@ -654,14 +1025,19 @@ namespace WFC.Benchmark.Editor
 
         private void DrawSceneLabels(SceneView view)
         {
-            if (rows.Count == 0 || FindRoot(false) == null) return;
+            if (FindRoot(false) == null) return;
             var style = new GUIStyle(EditorStyles.whiteBoldLabel) { fontSize = 13, alignment = TextAnchor.MiddleCenter };
             foreach (Row r in rows)
             {
-                if (FindMap(r.variant) == null) continue;
+                if (FindChild(MapsGroup, r.variant) == null) continue;
                 style.normal.textColor = r.successes == r.runs ? Color.white : new Color(1f, 0.55f, 0.2f);
-                string ms = r.successes > 0 ? $"{r.medianMs:F1} ms" : r.status;
-                Handles.Label(r.labelPosition, $"{r.variant}\n{ms}", style);
+                Handles.Label(r.labelPosition, $"{r.variant}\n{(r.successes > 0 ? $"{r.medianMs:F1} ms" : r.status)}", style);
+            }
+            foreach (WorldRow r in worldRows)
+            {
+                if (FindChild(WorldsGroup, r.Key) == null) continue;
+                style.normal.textColor = r.Ok ? Color.white : new Color(1f, 0.55f, 0.2f);
+                Handles.Label(r.labelPosition, $"{r.method}\n{r.strategy} · {r.totalMs:F0} ms · {r.chunks - r.failed}/{r.chunks} chunks", style);
             }
         }
     }

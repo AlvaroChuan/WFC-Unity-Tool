@@ -112,6 +112,12 @@ ADR-013). R3/R4 done ahead of time; live streaming still on ADR-013. Phase A of 
   all seams valid, 0 background; redo 4.5 at 16x16; GPU ≈ 750 / Burst ≈ 410 whole-world chunks/s at 16x16.
   264/264 tests pass.
 
+- WFC Lab reorganised (2026-12-18): shared Problem section + tabs Single map / Chunk world / Benchmark. Chunk world
+  compares methods x seam strategies like single maps (progress + cancel, worlds side by side, results table);
+  Benchmark runs either suite type and views summary / chunk_summary / streaming_summary.csv (Latest button, capped
+  tables). Fixed: summary lost after every domain reload ([NonSerialized] caches). Verified by capturing the window
+  (internal GrabPixels via `script eval --internals`) on all tabs with real runs. 264/264 tests pass. Not committed.
+
 ## In progress
 - Nothing.
 

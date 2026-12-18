@@ -18,6 +18,7 @@ namespace WFC.Benchmark.Editor
         private static System.Collections.Generic.IEnumerator<string> steps;
         private static int done;
         public static string LastOutputDirectory { get; private set; }
+        public static bool IsRunning => run != null;
 
         public override void OnInspectorGUI()
         {

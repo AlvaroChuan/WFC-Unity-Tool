@@ -57,8 +57,8 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Benchmark/Suites/QuickSuite.asset, DesignProposalSuite.asset, ChunkSuite.asset — shipped suites
 - Benchmark/Editor/BenchmarkSuiteEditor.cs — inspector: run count, checks, sync variants, default shaders, Editor run
 - Benchmark/Editor/BuildInfoHook.cs — bakes git commit into player builds (temp Resources file, git-ignored)
-- Benchmark/Editor/ChunkSuiteEditor.cs — chunk suite inspector: sync methods, default shaders, run ahead of time (Editor), run streaming (Play Mode); Window > WFC > Create Default Chunk Suite
-- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: variants grouped by family; "Chunk world" section (generate + show a world, seam strategy choice); run chosen variants on one problem/seeds, maps side by side in the Scene view (not saved), stats table; run a suite and view its summary.csv
+- Benchmark/Editor/ChunkSuiteEditor.cs — chunk suite inspector (IsRunning, LastOutputDirectory for the Lab): sync methods, default shaders, run ahead of time (Editor), run streaming (Play Mode); Window > WFC > Create Default Chunk Suite
+- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: shared Problem (tileset, size, seed, budget) + tabs: Single map (variants by family, seeds, maps side by side, stats table), Chunk world (methods x seam strategies, worlds side by side, outcome/speed/multi-pass table), Benchmark (run single-map or chunk suite, results viewer for summary/chunk_summary/streaming_summary.csv); scene objects under "WFC Lab/Maps|Worlds", never saved
 - Benchmark/Editor/BenchmarkPlayerBuild.cs — Window > WFC > Build Benchmark Player: runner scene only, Win64 IL2CPP Release -> Builds/BenchmarkRunner/WfcBenchmark.exe; restores backend; BuildFromCommandLine for -executeMethod
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
