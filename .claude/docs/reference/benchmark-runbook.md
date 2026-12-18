@@ -36,7 +36,10 @@ How to configure, run and aggregate a WFC benchmark (design 001 step 7, ADR-002)
   `python Tools/benchmark/chunk_summary.py <folder> --by-method`.
 - Live streaming: suite inspector > "Run live streaming" (opens `ChunkStreaming.unity`, enters Play Mode) →
   `<suite>_stream_<time>/frames.csv`, `streaming_summary.csv`. Settings: viewer speed, view radius, max batch, seconds.
-- The Lab's "Chunk world" section generates and shows one world (chunk size = the Lab's size).
+- Seam strategies (design 003): `seamStrategies` in the suite (NeighbourEdges = ADR-013, MultiPassBlocks = ADR-015 (runs before the rename call it LayeredBlocks)); every
+  world runs once per strategy; `worlds.csv` has `strategy`, `blocks`, `blocks_failed`, `background_columns`, `redo_factor`;
+  `batches.csv` has `pass`. Compare strategies on whole-world chunks/s. R3 benchmark: Explicit test `MultiPassBlockTests.R3Benchmark`.
+- The Lab's "Chunk world" section generates and shows one world (chunk size = the Lab's size; "Seams" picks the strategy).
 - No player runner for chunk suites yet: official chunk numbers still need one (status.md).
 
 ## 3. Output (one folder per experiment)

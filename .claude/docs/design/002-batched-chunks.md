@@ -1,8 +1,8 @@
 # 002 — Batched chunks (GPU throughput, open world)
 
-- **Status:** Implemented (steps 1-7, 2026-12-18); seam strategy blocked, see Open questions
+- **Status:** Implemented (steps 1-7, 2026-12-18); seams decided by ADR-015 (multi-pass blocks, design 003): ahead of time done, live streaming still on ADR-013
 - **Date:** 2026-12-18
-- **ADRs:** ADR-012 (variants by family), ADR-013 (neighbour-edge borders, scheduling), ADR-014 (Burst/Jobs CPU rival)
+- **ADRs:** ADR-012 (variants by family), ADR-013 (neighbour-edge borders, scheduling; superseded by ADR-015), ADR-015 (multi-pass block seams), ADR-014 (Burst/Jobs CPU rival)
 
 ## Goal
 The single-solve GPU track ended at ~10 synchronised phases per sequential collapse (reference/wavefront-profiling.md):
@@ -74,9 +74,9 @@ Others (AC-4, patch, MultiDispatch) refuse constrained problems in `CanSolve` (U
 7. Runs and findings in reference/batched-chunks.md.
 
 ## Open questions
-- **Seam failures (measured 2026-12-18, reference/batched-chunks.md): ~100 % of second-wave chunks are unsatisfiable**
-  because of corner cells between two perpendicular finished neighbours. Needs a user decision and a new ADR before
-  the world benchmarks mean anything. Candidates: (a) modify-in-blocks: a chunk also re-solves the touching border band
+- Resolved (2026-12-18): **Seam failures (reference/batched-chunks.md): ~100 % of second-wave chunks are unsatisfiable**
+  because of corner cells between two perpendicular finished neighbours. Decided by ADR-015 (multi-pass blocks, design
+  003 R3: 0 failures in 77,040 blocks); ADR-013 kept only as the NeighbourEdges comparison strategy. Original candidates: Candidates: (a) modify-in-blocks: a chunk also re-solves the touching border band
   of its finished neighbours (neighbours change after finishing); (b) overlap: chunks own a shared margin that the later
   chunk may rewrite; (c) seams first at a coarser level, then interiors; (d) independent chunks + seam re-solve
   (alternative rejected in ADR-013, worth re-opening).

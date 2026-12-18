@@ -19,9 +19,10 @@ namespace WFC.Benchmark
     {
         public static readonly string[] WorldColumns =
         {
-            "run_id", "tileset", "tiles", "chunk_x", "chunk_y", "chunk_z", "world_x", "world_z", "chunks", "family", "method", "gpu",
+            "run_id", "tileset", "tiles", "chunk_x", "chunk_y", "chunk_z", "world_x", "world_z", "chunks", "family", "method", "strategy", "gpu",
             "warmup", "seed", "status", "batches", "succeeded", "failed", "unsatisfiable", "seams_valid", "total_ms", "main_thread_ms",
-            "chunks_per_s", "wave1_chunks", "wave1_ms", "wave1_chunks_per_s", "gpu_dispatches", "host_syncs", "attempts", "collapses", "message",
+            "chunks_per_s", "wave1_chunks", "wave1_ms", "wave1_chunks_per_s", "gpu_dispatches", "host_syncs", "attempts", "collapses",
+            "blocks", "blocks_failed", "blocks_unsatisfiable", "background_columns", "redo_factor", "message",
         };
 
         public readonly ChunkSuite Suite;
@@ -39,7 +40,7 @@ namespace WFC.Benchmark
             ExperimentId = $"{suite.name}_aot_{DateTime.Now:yyyyMMdd_HHmmss}";
             OutputDirectory = Path.Combine(outputRoot ?? BenchmarkRun.ResolveOutputRoot(suite.outputFolder), ExperimentId);
             TotalWorlds = suite.EnabledTilesets().Count() * suite.worldSizes.Count * suite.EnabledMethods().Count()
-                          * (suite.Seeds().Length + suite.WarmupSeeds().Length);
+                          * suite.seamStrategies.Count * (suite.Seeds().Length + suite.WarmupSeeds().Length);
         }
 
         public void RunToEnd()
@@ -53,7 +54,7 @@ namespace WFC.Benchmark
             Directory.CreateDirectory(OutputDirectory);
             EnvironmentInfo env = ChunkEnvironment.Capture(Suite, ExperimentId);
             using (var worlds = Open("worlds.csv", string.Join(",", WorldColumns)))
-            using (var batches = Open("batches.csv", "run_id,batch,chunks,succeeded,failed,unsatisfiable,ms,main_thread_ms,gpu_dispatches,host_syncs"))
+            using (var batches = Open("batches.csv", "run_id,batch,pass,chunks,succeeded,failed,unsatisfiable,ms,main_thread_ms,gpu_dispatches,host_syncs"))
             {
                 int runId = 0;
                 foreach (var ts in Suite.EnabledTilesets())
@@ -65,12 +66,16 @@ namespace WFC.Benchmark
                         using (IChunkBatchSolver solver = entry.Create(Suite.shaders, false))
                         {
                             foreach (Vector2Int ws in Suite.worldSizes)
+                            foreach (SeamStrategy strategy in Suite.seamStrategies)
                             {
                                 var sample = new ChunkWorldSpec(tables, Suite.chunkSize.x, Suite.chunkSize.y, Suite.chunkSize.z, 1);
+                                bool multiPass = strategy == SeamStrategy.MultiPassBlocks;
                                 bool sequential = !entry.NonBlocking;
                                 int count = ws.x * ws.y;
                                 string skip = null;
-                                if (!solver.CanSolve(sample.BuildProblem(new ChunkCoord(0, 0), _ => null), out string why)) skip = "Unsupported: " + why;
+                                if (multiPass && !MultiPassBlockWorld.CanUse(sample, out string whyNot)) skip = "Unsupported: " + whyNot;
+                                else if (!solver.CanSolve(multiPass ? new MultiPassBlockWorld(sample).SampleProblem() : sample.BuildProblem(new ChunkCoord(0, 0), _ => null), out string why))
+                                    skip = "Unsupported: " + why;
                                 else if (sequential && count > Suite.maxChunksForSequential) skip = $"Skipped: sequential baseline above {Suite.maxChunksForSequential} chunks";
 
                                 var seeds = Suite.WarmupSeeds().Select(s => (s, true)).Concat(Suite.Seeds().Select(s => (s, false)));
@@ -78,23 +83,25 @@ namespace WFC.Benchmark
                                 {
                                     if (Cancelled) { Finish(env); yield break; }
                                     runId++;
-                                    string label = $"{ts.tileset.name} {ws.x}x{ws.y} {method} seed {seed}{(warm ? " (warm-up)" : "")}";
+                                    string label = $"{ts.tileset.name} {ws.x}x{ws.y} {method} {strategy} seed {seed}{(warm ? " (warm-up)" : "")}";
                                     if (skip != null)
                                     {
-                                        worlds.WriteLine(Row(runId, ts.tileset.name, tables, ws, entry, warm, seed, skip.Split(':')[0], null, skip));
+                                        worlds.WriteLine(Row(runId, ts.tileset.name, tables, ws, entry, strategy, warm, seed, skip.Split(':')[0], null, skip));
                                         worlds.Flush();
                                         yield return label + " — " + skip;
                                         continue;
                                     }
                                     var spec = new ChunkWorldSpec(tables, Suite.chunkSize.x, Suite.chunkSize.y, Suite.chunkSize.z, seed);
                                     var budget = new SolveBudget { MaxSeconds = Suite.maxSeconds, MaxAttempts = Suite.maxAttempts, Cancellation = cancellation.Token };
-                                    WorldResult w = ChunkWorldGenerator.GenerateGrid(spec, solver, ws.x, ws.y, budget);
-                                    worlds.WriteLine(Row(runId, ts.tileset.name, tables, ws, entry, warm, seed, "Done", w, ""));
+                                    WorldResult w = multiPass
+                                        ? ChunkWorldGenerator.GenerateGridMultiPass(spec, solver, ws.x, ws.y, budget)
+                                        : ChunkWorldGenerator.GenerateGrid(spec, solver, ws.x, ws.y, budget);
+                                    worlds.WriteLine(Row(runId, ts.tileset.name, tables, ws, entry, strategy, warm, seed, "Done", w, ""));
                                     worlds.Flush();
                                     for (int b = 0; b < w.BatchLog.Count; b++)
                                     {
                                         BatchRecord r = w.BatchLog[b];
-                                        batches.WriteLine(string.Join(",", I(runId), I(b + 1), I(r.Chunks), I(r.Succeeded), I(r.Failed), I(r.Unsatisfiable),
+                                        batches.WriteLine(string.Join(",", I(runId), I(b + 1), I(r.Pass), I(r.Chunks), I(r.Succeeded), I(r.Failed), I(r.Unsatisfiable),
                                             D(r.Ms), D(r.MainThreadMs), I(r.GpuDispatches), I(r.HostSyncs)));
                                     }
                                     batches.Flush();
@@ -116,14 +123,14 @@ namespace WFC.Benchmark
             Finished = true;
         }
 
-        private string Row(int runId, string tileset, TileTables t, Vector2Int ws, ChunkSolverRegistry.Entry e, bool warm, uint seed,
+        private string Row(int runId, string tileset, TileTables t, Vector2Int ws, ChunkSolverRegistry.Entry e, SeamStrategy strategy, bool warm, uint seed,
             string status, WorldResult w, string message)
         {
             Vector3Int cs = Suite.chunkSize;
             int chunks = ws.x * ws.y;
             var head = new List<string>
             {
-                I(runId), Csv(tileset), I(t.TileCount), I(cs.x), I(cs.y), I(cs.z), I(ws.x), I(ws.y), I(chunks), Csv(e.Family), Csv(e.Name),
+                I(runId), Csv(tileset), I(t.TileCount), I(cs.x), I(cs.y), I(cs.z), I(ws.x), I(ws.y), I(chunks), Csv(e.Family), Csv(e.Name), strategy.ToString(),
                 e.UsesGpu ? "1" : "0", warm ? "1" : "0", seed.ToString(CultureInfo.InvariantCulture), status,
             };
             if (w == null) head.AddRange(Enumerable.Repeat("", WorldColumns.Length - head.Count - 1));
@@ -138,6 +145,12 @@ namespace WFC.Benchmark
                     I(w1.Chunks), D(w1.Ms), D(w1.Chunks / Math.Max(w1.Ms, 1e-6) * 1000),
                     I(w.GpuDispatches), I(w.HostSyncs), w.Attempts.ToString(CultureInfo.InvariantCulture), w.Collapses.ToString(CultureInfo.InvariantCulture),
                 });
+                MultiPassStats ls = w.MultiPass;
+                long delivered = (long)(chunks - w.FailedChunks) * cs.x * cs.y * cs.z;
+                head.AddRange(ls == null
+                    ? new[] { "", "", "", "", "" }
+                    : new[] { I(ls.TotalBlocks), I(ls.TotalFailed), I(ls.Unsatisfiable.Sum()), I(w.BackgroundColumns),
+                              D(ls.CellsSolved / (double)Math.Max(1, delivered)) });
             }
             head.Add(Csv(message));
             return string.Join(",", head);

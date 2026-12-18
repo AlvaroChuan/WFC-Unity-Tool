@@ -3,8 +3,8 @@
 _Last updated: 2026-12-18_
 
 ## Current goal
-Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, ahead of time and live. Steps 1-7 done. **Blocked on a user decision: seam strategy** (ADR-013 checkerboard waves make
-~all second-wave chunks unsatisfiable, reference/batched-chunks.md). Phase A of design 001 continues in parallel.
+Design 002 (batched chunks, open world) with design 003 seams: multi-pass blocks (ADR-015, accepted 2026-12-18; supersedes
+ADR-013). R3/R4 done ahead of time; live streaming still on ADR-013. Phase A of design 001 continues in parallel.
 
 ## Done
 - Step 0: design 001, ADR-001…004, ADR-006 (supersedes ADR-005); tag `baseline-naive` → 9accea6 (local).
@@ -105,15 +105,20 @@ Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, a
   ~1/3 of wave-4 chunks; refilling a block inside a valid world 750/750 first attempt; BorisTheBrave 4-layer blocks
   over an auto-found flat background: every block succeeds with 10 attempts, 0 % background left, ~4x one pass.
 
+- Design 003 R3 (2026-12-18; reference/seam-strategies.md R3, ADR-015 Accepted): Solvers/Chunks/MultiPassBlocks.cs
+  (MultiPassBlockWorld: 4 passes of full-height chunk-minus-gap blocks over SeamAnalysis.FlatColumn, memoised, dependency footprint,
+  earliest pass first, any IChunkBatchSolver), GenerateGridMultiPass, `strategy` axis in ChunkSuite / worlds.csv /
+  chunk_summary.py, Lab "Seams" choice. Renamed from "layered blocks" (2026-12-18, user: layers read as height levels). R3Benchmark (`R3Layered_aot_20261218_211755`): 0 failed of 77,040 blocks,
+  all seams valid, 0 background; redo 4.5 at 16x16; GPU ≈ 750 / Burst ≈ 410 whole-world chunks/s at 16x16.
+  264/264 tests pass.
+
 ## In progress
-- Nothing. User decided (2026-12-18): go ahead with R3 using BorisTheBrave layered blocks as the seam strategy;
-  start it in a fresh session.
+- Nothing.
 
 ## Next
-0. Seam research, design 003 (requirements from the user, 2026-12-18: order-independent, changes only out of view and
-   cheap, any tileset or automatic tileset diagnosis, never fails if possible). R0-R2 done. R3 (approved by the user 2026-12-18):
-   layered blocks as a border strategy in ChunkWorldGenerator on the batched GPU/Burst solvers, benchmark, then an ADR
-   superseding ADR-013. Bounded backtracking not needed so far (no failures with 10 attempts).
+0. Port ChunkStreamingSession to
+   MultiPassBlockWorld (Request nearest-first, one Update per frame, generation horizon = view radius + ~1.5 chunks) and
+   measure main-thread cost. Host overhead ~20 % in Editor (grows faster than chunk count, likely GC): profile in the player.
 1. GPU streaming latency (reference doc, improvement targets): double-buffered batches, one readback, Burst packing.
 2. Official chunk numbers from the player build (ChunkStreaming scene / an aot runner in the player: not built yet).
 3. Option 2 (parallel collapses) as its own family (ADR-012), after the seam decision.

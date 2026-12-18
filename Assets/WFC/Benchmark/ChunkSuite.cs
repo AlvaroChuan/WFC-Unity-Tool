@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using WFC.Solvers.Chunks;
 
 namespace WFC.Benchmark
 {
@@ -21,6 +22,8 @@ namespace WFC.Benchmark
         public List<Vector2Int> worldSizes = new List<Vector2Int> { new Vector2Int(4, 4), new Vector2Int(8, 8), new Vector2Int(16, 16) };
         [Tooltip("Names from ChunkSolverRegistry.")]
         public List<BenchmarkSuite.VariantEntry> methods = new List<BenchmarkSuite.VariantEntry>();
+        [Tooltip("Seam strategies (design 003): ADR-013 neighbour edges and/or multi-pass blocks. Every world runs once per strategy.")]
+        public List<SeamStrategy> seamStrategies = new List<SeamStrategy> { SeamStrategy.NeighbourEdges, SeamStrategy.MultiPassBlocks };
         public int seedCount = 5;
         public int firstSeed = 1;
         public int warmupRuns = 1;

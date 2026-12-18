@@ -60,6 +60,7 @@ namespace WFC.Benchmark.Editor
         [SerializeField] private BenchmarkSuite suite;
         [SerializeField] private Vector2Int worldChunks = new Vector2Int(4, 4);
         [SerializeField] private int chunkMethod = 1;
+        [SerializeField] private WFC.Solvers.Chunks.SeamStrategy seamStrategy = WFC.Solvers.Chunks.SeamStrategy.MultiPassBlocks;
         [SerializeField] private string worldReport = "";
         [SerializeField] private string summaryFolder = "";
 
@@ -280,6 +281,7 @@ namespace WFC.Benchmark.Editor
             worldChunks = Vector2Int.Max(EditorGUILayout.Vector2IntField("World (chunks X, Z)", worldChunks), Vector2Int.one);
             string[] names = ChunkSolverRegistry.All.Select(e => e.Name).ToArray();
             chunkMethod = EditorGUILayout.Popup("Method", Mathf.Clamp(chunkMethod, 0, names.Length - 1), names);
+            seamStrategy = (WFC.Solvers.Chunks.SeamStrategy)EditorGUILayout.EnumPopup(new GUIContent("Seams", "Design 003: ADR-013 neighbour edges or multiPass blocks (needs even chunk X/Z)."), seamStrategy);
             using (new EditorGUI.DisabledScope(job != null || tileset == null))
                 if (GUILayout.Button("Generate world")) GenerateWorld(ChunkSolverRegistry.All[chunkMethod]);
             if (!string.IsNullOrEmpty(worldReport)) EditorGUILayout.HelpBox(worldReport, MessageType.None);
@@ -290,17 +292,24 @@ namespace WFC.Benchmark.Editor
             TileTables tables = TileTables.Build(tileset, BenchmarkRun.FindTile(tileset, floorTile), BenchmarkRun.FindTile(tileset, ceilingTile));
             var spec = new WFC.Solvers.Chunks.ChunkWorldSpec(tables, size.x, size.y, size.z, unchecked((uint)seed));
             WFC.Solvers.Chunks.WorldResult w;
+            bool multiPass = seamStrategy == WFC.Solvers.Chunks.SeamStrategy.MultiPassBlocks;
+            if (multiPass && !WFC.Solvers.Chunks.MultiPassBlockWorld.CanUse(spec, out string notMultiPass)) { worldReport = "Unsupported: " + notMultiPass; return; }
             using (var solver = entry.Create(shaders, false))
             {
-                if (!solver.CanSolve(spec.BuildProblem(new WFC.Solvers.Chunks.ChunkCoord(0, 0), _ => null), out string why)) { worldReport = "Unsupported: " + why; return; }
-                w = WFC.Solvers.Chunks.ChunkWorldGenerator.GenerateGrid(spec, solver, worldChunks.x, worldChunks.y,
-                    new SolveBudget { MaxSeconds = maxSeconds, MaxAttempts = maxAttempts });
+                WfcProblem sample = multiPass ? new WFC.Solvers.Chunks.MultiPassBlockWorld(spec).SampleProblem() : spec.BuildProblem(new WFC.Solvers.Chunks.ChunkCoord(0, 0), _ => null);
+                if (!solver.CanSolve(sample, out string why)) { worldReport = "Unsupported: " + why; return; }
+                var budget = new SolveBudget { MaxSeconds = maxSeconds, MaxAttempts = maxAttempts };
+                w = multiPass
+                    ? WFC.Solvers.Chunks.ChunkWorldGenerator.GenerateGridMultiPass(spec, solver, worldChunks.x, worldChunks.y, budget)
+                    : WFC.Solvers.Chunks.ChunkWorldGenerator.GenerateGrid(spec, solver, worldChunks.x, worldChunks.y, budget);
             }
             int count = worldChunks.x * worldChunks.y;
             worldReport = $"{entry.Name}: {count} chunks in {w.Batches} batches, {w.TotalMs:F1} ms ({count / w.TotalMs * 1000:F0} chunks/s), " +
                           $"failed {w.FailedChunks} (unsatisfiable {w.UnsatisfiableChunks}), seams " +
                           $"{(w.Validation.AdjacencyViolations == 0 && w.Validation.BoundaryViolations == 0 ? "valid" : "INVALID")}" +
-                          (w.BatchLog.Count > 0 ? $"; wave 1: {w.BatchLog[0].Chunks} chunks in {w.BatchLog[0].Ms:F1} ms" : "");
+                          (multiPass
+                              ? $"; multi-pass: blocks {string.Join("/", w.MultiPass.Blocks)}, failed {w.MultiPass.TotalFailed}, background columns {w.BackgroundColumns}"
+                              : w.BatchLog.Count > 0 ? $"; wave 1: {w.BatchLog[0].Chunks} chunks in {w.BatchLog[0].Ms:F1} ms" : "");
             if (!showMaps) return;
             var (problem, tiles) = spec.Assemble(worldChunks.x, worldChunks.y, w.TilesOf);
             if (problem.CellCount > maxShownCells) { worldReport += $"\nnot shown: {problem.CellCount:N0} cells > Max cells shown"; return; }

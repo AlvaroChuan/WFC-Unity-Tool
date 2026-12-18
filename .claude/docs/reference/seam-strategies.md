@@ -1,6 +1,8 @@
 # Seam strategies: research notes (design 003)
 
-Design: ../design/003-seam-strategies-research.md. Sections: R0 literature, synthesis, R1 tileset analysis, R2 experiments.
+Design: ../design/003-seam-strategies-research.md. Sections: R0 literature, synthesis, R1 tileset analysis, R2 experiments, R3 multi-pass blocks in the chunk pipeline.
+Terminology: BorisTheBrave's "layers" (R0, R2) are called **passes** from R3 on: each one sweeps the map in full-height
+blocks; none is a height level.
 
 ## R0 — Literature (2026-12-18)
 Gathered by Gemini (agy), then the load-bearing claims checked at the source (marked ✔ = read in the source; ✘ = could
@@ -148,3 +150,47 @@ from (seed, layer, block); seeds 1-3):
 - Next (R3, after the user's go-ahead): layered blocks as a border strategy in ChunkWorldGenerator on top of the
   batched GPU/Burst solvers (per-cell constraint masks already supported), benchmarked against the current numbers;
   then the ADR superseding ADR-013.
+
+## R3 — Multi-pass blocks in the chunk pipeline (2026-12-18, laptop, Editor/Mono)
+Code: `Solvers/Chunks/MultiPassBlocks.cs` (`MultiPassBlockWorld`, `SeamStrategy`), `ChunkWorldGenerator.GenerateGridMultiPass`,
+background `SeamAnalysis.FlatColumn`. Tests: `Tests/Editor/MultiPassBlockTests.cs`; benchmark = Explicit `R3Benchmark`
+→ `BenchmarkResults/R3Layered_aot_20261218_211755`, run before the rename (chunk suite with a `strategy` axis; `chunk_summary.py --by-method`).
+
+How it works: blocks = one chunk minus a 1-cell gap (16x8x16 chunks → 15x8x15 blocks), 4 passes (each full height) offset by half a chunk;
+a block is solved with the state after the previous pass fixed around it, seed from (run seed, pass, block). Results are
+memoised and never change. Each chunk has a dependency footprint (its last-pass blocks, then for each earlier pass the blocks
+under the region grown by the rings above); requests queue the footprint, and the earliest pass with queued blocks runs
+first, so a block's dependencies are always finished. Same blocks per pass go to any `IChunkBatchSolver` in one batch.
+Verified: same chunk tiles whatever the request order and batch size (test), Burst == Seq CPU-Bitmask-AC3 and GPU batched
+== Seq GPU-Wavefront-AC3-Shared worlds (tests).
+
+**Setup:** 5 tilesets, chunks 16x8x16, worlds 4x4 / 8x8 / 16x16 chunks, seeds 1-3 + 1 warm-up, 10 attempts per chunk or
+block, both strategies; Seq:CPU-Bitmask-AC3 only at 4x4.
+
+**Reliability:** 105 measured multi-pass worlds, 77,040 blocks (warm-ups included): **0 failed blocks, 0 failed chunks,
+0 background columns, all seams valid**. NeighbourEdges in the same run: 117 / 476 / 1,915 failed chunks per method at
+4x4 / 8x8 / 16x16 (every second-wave chunk, as before).
+
+**Work:** blocks per world 148 / 404 / 1,300 → cells solved per delivered cell (redo factor) 8.1 / 5.5 / 4.5. The excess
+over the unbounded-world value (4 passes × 225/256 = 3.5) is the footprint margin around a finite grid (~1.5 chunks per side).
+
+**Throughput** (median over tilesets of per-tileset medians, chunks/s):
+
+| Method | Strategy | Whole world 4x4 | 8x8 | 16x16 | Wave 1 (multi-pass: pass-1 blocks/s) 16x16 |
+|---|---|---|---|---|---|
+| CPU-Chunks-Bitmask-AC3-Burst | MultiPassBlocks | 232 | 344 | 411 | 2,769 |
+| CPU-Chunks-Bitmask-AC3-Burst | NeighbourEdges | (1,414) | (3,222) | (2,687) | 2,328 |
+| GPU-Chunks-…-Shared (T256) | MultiPassBlocks | 218 | 627 | 748 | 5,923 |
+| GPU-Chunks-…-Shared (T256) | NeighbourEdges | (445) | (3,531) | (5,676) | 5,893 |
+| Seq:CPU-Bitmask-AC3 | MultiPassBlocks | 30 | – | – | 315 |
+
+NeighbourEdges whole-world numbers are in brackets: half its chunks fail at once, so they are not comparable.
+- Blocks/s ≈ free chunks/s of the same solver (blocks are slightly smaller): the solvers are unchanged, only the work grows.
+- GPU batched ≈ 1.8x Burst on multi-pass worlds at 8x8-16x16 (more blocks per batch than chunks per wave).
+- Unbounded-world estimate (solver only, 3.5 blocks per chunk): GPU ≈ 1,700, Burst ≈ 790 chunks/s.
+- Host side (problem building, harvest, chunk assembly; Editor/Mono): 75 ms (GPU) / 124 ms (Burst) per 16x16 world,
+  ~20 % of the total, after resolving each ring column once (was ~180 ms). It grows faster than the chunk count:
+  probably GC from per-block arrays. Profile in the player before optimising further.
+
+**Not done yet:** live streaming with multi-pass blocks (the session still uses ADR-013); generation horizon = view radius
++ footprint (~1.5 chunks); player-build numbers.

@@ -78,6 +78,7 @@ namespace WFC.Solvers.Chunks
     /// <summary>One batch of an ahead-of-time world (design 002: wave 1 = free chunks, the clean throughput number).</summary>
     public struct BatchRecord
     {
+        public int Pass;    // multi-pass blocks: 1..4 (Chunks = blocks); 0 for ADR-013 waves
         public int Chunks, Succeeded, Unsatisfiable, Failed;
         public double Ms, MainThreadMs;
         public int GpuDispatches, HostSyncs;
@@ -97,6 +98,9 @@ namespace WFC.Solvers.Chunks
         public int GpuDispatches, HostSyncs;
         public long Attempts, Collapses;
         public ValidationReport Validation;   // whole world, seams included (null if not validated)
+        public SeamStrategy Strategy = SeamStrategy.NeighbourEdges;
+        public MultiPassStats MultiPass;        // multi-pass blocks only
+        public int BackgroundColumns;         // multi-pass blocks: delivered columns still showing the flat background
 
         public int[] TilesOf(ChunkCoord c) => Tiles.TryGetValue(c, out int[] t) ? t : null;
     }
@@ -155,6 +159,51 @@ namespace WFC.Solvers.Chunks
                 world.BatchLog.Add(rec);
             }
             world.TotalMs = clock.Elapsed.TotalMilliseconds;
+
+            if (validate)
+            {
+                var (p, tiles) = spec.Assemble(cx, cz, world.TilesOf);
+                world.Validation = WfcValidator.Validate(p, tiles);
+            }
+            return world;
+        }
+
+        /// <summary>
+        /// Ahead-of-time world with multi-pass blocks (design 003 R3): every block the chunks [0, cx) x [0, cz) depend on,
+        /// pass by pass, in batches of at most maxBatch. Blocks outside the grid are solved too (dependency footprint),
+        /// so the chunks are exactly those of the unbounded world with this seed. Chunks never fail (a failed block keeps
+        /// the previous pass); WorldResult.MultiPass has the block counts, BackgroundColumns the filler left.
+        /// </summary>
+        public static WorldResult GenerateGridMultiPass(ChunkWorldSpec spec, IChunkBatchSolver solver, int cx, int cz, SolveBudget budget,
+            int maxBatch = int.MaxValue, bool validate = true)
+        {
+            var lw = new MultiPassBlockWorld(spec);
+            var world = new WorldResult { Strategy = SeamStrategy.MultiPassBlocks, MultiPass = lw.Stats };
+            var chunks = new List<ChunkCoord>();
+            for (int z = 0; z < cz; z++)
+                for (int x = 0; x < cx; x++) chunks.Add(new ChunkCoord(x, z));
+
+            var clock = Stopwatch.StartNew();
+            lw.Request(chunks);
+            while (lw.HasWork)
+            {
+                if (budget != null && budget.Cancellation.IsCancellationRequested && !lw.IsRunning) break;
+                lw.Update(solver, budget, maxBatch);
+            }
+            foreach (ChunkCoord c in chunks)
+            {
+                if (!lw.IsReady(c)) { world.FailedChunks++; continue; }
+                world.Tiles[c] = lw.ChunkTiles(c, out int bg);
+                world.BackgroundColumns += bg;
+            }
+            world.TotalMs = clock.Elapsed.TotalMilliseconds;
+            world.Batches = lw.Stats.BatchLog.Count;
+            world.BatchLog.AddRange(lw.Stats.BatchLog);
+            world.MainThreadMs = lw.Stats.MainThreadMs;
+            world.GpuDispatches = lw.Stats.GpuDispatches;
+            world.HostSyncs = lw.Stats.HostSyncs;
+            world.Attempts = lw.Stats.Attempts;
+            world.Collapses = lw.Stats.Collapses;
 
             if (validate)
             {

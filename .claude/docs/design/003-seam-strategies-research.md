@@ -1,8 +1,8 @@
 # 003 — Seam strategies for chunked worlds (research)
 
-- **Status:** Draft
+- **Status:** R0-R4 done (ADR-015 accepted 2026-12-18); live streaming port pending
 - **Date:** 2026-12-18
-- **ADRs:** supersedes ADR-013 when decided (new ADR at the end of the research)
+- **ADRs:** ADR-015 (Accepted, supersedes ADR-013)
 
 ## Goal
 Find a way to generate an unbounded world in chunks whose seams always match, without losing the batched speed-up
@@ -49,7 +49,9 @@ tilesets that fail the diagnosis get the list of tiles to add (no filler fallbac
   interior with the ring fixed; (3) re-solve an edge strip with both ends fixed vs length; (4) margin re-solve m=1..4.
 - **R3** Implement the best two as border strategies in ChunkWorldGenerator (solvers unchanged); benchmark chunks/s,
   failure rate, redo factor, GPU vs Burst. Stop before R3 to show the user R0-R2.
-- **R4** ADR superseding ADR-013; update design 002.
+  Done (2026-12-18) with multi-pass blocks only (BorisTheBrave's "layers") (user decision after R2): 0 failures in 77,040 blocks, ~3.5-4.5x work,
+  GPU ≈ 1.8x Burst (reference/seam-strategies.md, R3).
+- **R4** ADR superseding ADR-013 (ADR-015, accepted 2026-12-18); design 002 updated. Open: port live streaming.
 
 ## Open questions
 - Decided (user, 2026-12-18): plain filler content is not acceptable. B's flat-ground fallback is cut; B stays a

@@ -345,10 +345,16 @@ namespace WFC.Core.Tests
                 Assert.AreEqual(string.Join(",", WFC.Benchmark.ChunkAheadOfTimeRun.WorldColumns), worlds[0]);
                 int methods = suite.EnabledMethods().Count();
                 Assert.AreEqual(run.TotalWorlds, worlds.Length - 1);
-                Assert.AreEqual(methods * 2 * 3, run.TotalWorlds);
+                Assert.AreEqual(2, suite.seamStrategies.Count, "both seam strategies by default");
+                Assert.AreEqual(methods * 2 * 3 * 2, run.TotalWorlds);
                 Assert.IsTrue(worlds.Skip(1).All(l => l.Split(',').Length >= WFC.Benchmark.ChunkAheadOfTimeRun.WorldColumns.Length), "column count");
-                Assert.AreEqual(2 * 3, worlds.Count(l => l.Contains(",Skipped,")), "two sequential methods x 3 seeds at 3x3");
-                Assert.IsTrue(worlds.Skip(1).Where(l => l.Contains(",Done,")).All(l => l.Split(',')[19] == "1"), "seams valid");
+                Assert.AreEqual(2 * 3 * 2, worlds.Count(l => l.Contains(",Skipped,")), "two sequential methods x 3 seeds x 2 strategies at 3x3");
+                int seams = Array.IndexOf(WFC.Benchmark.ChunkAheadOfTimeRun.WorldColumns, "seams_valid");
+                int strategy = Array.IndexOf(WFC.Benchmark.ChunkAheadOfTimeRun.WorldColumns, "strategy");
+                int failed = Array.IndexOf(WFC.Benchmark.ChunkAheadOfTimeRun.WorldColumns, "failed");
+                var multiPass = worlds.Skip(1).Where(l => l.Contains(",Done,") && l.Split(',')[strategy] == "MultiPassBlocks").ToList();
+                Assert.Greater(multiPass.Count, 0);
+                Assert.IsTrue(multiPass.All(l => l.Split(',')[seams] == "1" && l.Split(',')[failed] == "0"), "multi-pass worlds: complete and valid");
                 Assert.Greater(System.IO.File.ReadAllLines(System.IO.Path.Combine(dir, "batches.csv")).Length, 1);
                 StringAssert.Contains("cpuLogicalCores", System.IO.File.ReadAllText(System.IO.Path.Combine(dir, "environment.json")));
             }

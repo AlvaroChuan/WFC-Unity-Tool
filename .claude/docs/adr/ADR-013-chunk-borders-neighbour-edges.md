@@ -1,6 +1,6 @@
 # ADR-013: Chunk borders from finished neighbour edges, scheduled so neighbours never run together
 
-- **Status:** Accepted (user, 2026-12-18)
+- **Status:** Superseded by ADR-015
 - **Date:** 2026-12-18
 - **Related:** ../design/002-batched-chunks.md, ADR-003 (native recovery, reported), ADR-012
 

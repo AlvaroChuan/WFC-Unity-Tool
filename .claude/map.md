@@ -11,7 +11,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Core/WfcRandom.cs — shared counter-based RNG (PCG hash): Hash, Key(seed, purpose), Mix(key, x), Range(r, n); mirrored by Solvers/Gpu/Shaders/WfcRandom.hlsl
 - Core/Bits.cs — PopCount / TrailingZeroCount (branch-free, 64-bit)
 - Core/WfcValidator.cs — validity gate: unassigned / adjacency / boundary violations → ValidationReport
-- Core/SeamAnalysis.cs — design 003 R1 tileset seam diagnosis: CornerPairs/CornerCandidates, Suggest (missing tiles by socket pair, rotations folded), CornerColumn (vertical chain), DiagonalCompletionGaps (2x2), EdgePairs (1x2)
+- Core/SeamAnalysis.cs — design 003 R1 tileset seam diagnosis: CornerPairs/CornerCandidates, Suggest (missing tiles by socket pair, rotations folded), CornerColumn (vertical chain), DiagonalCompletionGaps (2x2), EdgePairs (1x2), FlatColumn (multi-pass blocks background)
 - Core/MapPresenter.cs — tile ids → scene objects (outside timed region); Clear
 
 ## Assets/WFC/Solvers (asmdef WFC.Solvers — the 12 variants as pure-data IWfcSolver)
@@ -22,7 +22,8 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Cpu/CpuAc3Solvers.cs — CPU-List-AC3, CPU-Bitmask-AC3 (queue propagation)
 - Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
 - Solvers/Chunks/ChunkWorld.cs — design 002: ChunkCoord, ChunkWorldSpec (chunk seeds, BuildProblem with border constraints, Assemble for world validation), ChunkScheduler.PickBatch (ADR-013)
-- Solvers/Chunks/ChunkBatch.cs — IChunkBatchSolver (Begin/Poll), BatchStats, SequentialChunkSolver (any IWfcSolver), WorldResult, ChunkWorldGenerator.GenerateGrid
+- Solvers/Chunks/ChunkBatch.cs — IChunkBatchSolver (Begin/Poll), BatchStats, SequentialChunkSolver (any IWfcSolver), WorldResult, ChunkWorldGenerator.GenerateGrid (ADR-013) / GenerateGridMultiPass (ADR-015)
+- Solvers/Chunks/MultiPassBlocks.cs — design 003 R3: SeamStrategy enum, MultiPassBlockWorld (4 passes of full-height blocks over a flat background; memoised, order-independent; Request/Update/IsReady/ChunkTiles on any IChunkBatchSolver), MultiPassStats
 - Solvers/Gpu/GpuChunkBatchSolver.cs — GPU-Chunks-Wavefront-AC3-Shared (design 002): IChunkBatchSolver, one thread group per chunk; sync (GetData) or async (AsyncGPUReadback) Poll; ThreadsPerChunk 128/256/512/1024
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
 - Solvers/Gpu/GpuStructs.cs — blittable structs mirrored in HLSL; GpuBitmaskStructs (tile/cell struct building for bitmask kernels)
@@ -49,15 +50,15 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Benchmark/BenchmarkRunnerBehaviour.cs — runner scene component (auto-run, progress GUI, Esc cancel, quit)
 - Benchmark/BenchmarkRunner.unity — scene to build as the standalone benchmark player
 - Benchmark/ChunkSolverRegistry.cs — chunk-world methods (design 002): Seq baselines, Burst, GPU batched (T128/256/512/1024); family, NonBlocking
-- Benchmark/ChunkSuite.cs — ScriptableObject chunk experiment: tilesets, chunk size, world sizes, methods, seeds, budget, streaming settings
-- Benchmark/ChunkBenchmark.cs — ChunkAheadOfTimeRun (worlds.csv, batches.csv, environment.json; Steps/RunToEnd); ChunkEnvironment
+- Benchmark/ChunkSuite.cs — ScriptableObject chunk experiment: tilesets, chunk size, world sizes, methods, seam strategies, seeds, budget, streaming settings
+- Benchmark/ChunkBenchmark.cs — ChunkAheadOfTimeRun (worlds.csv, batches.csv, environment.json; Steps/RunToEnd; one world per method x strategy); ChunkEnvironment
 - Benchmark/ChunkStreaming.cs — ChunkStreamingSession (viewer, nearest-first batches, per-frame main-thread ms) + ChunkStreamingBehaviour (play mode; frames.csv, streaming_summary.csv)
 - Benchmark/ChunkStreaming.unity — streaming scene (camera + ChunkStreamingBehaviour using Suites/ChunkSuite.asset)
 - Benchmark/Suites/QuickSuite.asset, DesignProposalSuite.asset, ChunkSuite.asset — shipped suites
 - Benchmark/Editor/BenchmarkSuiteEditor.cs — inspector: run count, checks, sync variants, default shaders, Editor run
 - Benchmark/Editor/BuildInfoHook.cs — bakes git commit into player builds (temp Resources file, git-ignored)
 - Benchmark/Editor/ChunkSuiteEditor.cs — chunk suite inspector: sync methods, default shaders, run ahead of time (Editor), run streaming (Play Mode); Window > WFC > Create Default Chunk Suite
-- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: variants grouped by family; "Chunk world" section (generate + show a world); run chosen variants on one problem/seeds, maps side by side in the Scene view (not saved), stats table; run a suite and view its summary.csv
+- Benchmark/Editor/WfcLabWindow.cs — Window > WFC > Lab: variants grouped by family; "Chunk world" section (generate + show a world, seam strategy choice); run chosen variants on one problem/seeds, maps side by side in the Scene view (not saved), stats table; run a suite and view its summary.csv
 - Benchmark/Editor/BenchmarkPlayerBuild.cs — Window > WFC > Build Benchmark Player: runner scene only, Win64 IL2CPP Release -> Builds/BenchmarkRunner/WfcBenchmark.exe; restores backend; BuildFromCommandLine for -executeMethod
 
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
@@ -69,13 +70,14 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
 - ChunkTests.cs — ChunkStreamingTests (session bookkeeping, seams); ChunkBenchmarkTests (aot harness files); BurstChunkBatchTests (== CPU-Bitmask-AC3 per chunk, worlds); GpuChunkBatchTests (batched == single Shared per chunk, all thread counts, sync/async, worlds); border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
 - SeamAnalysisTests.cs — SeamAnalysis regression tests; Explicit SeamTilesetDiagnosis (design 003 R1) -> BenchmarkResults/seams/r1_*.csv
+- MultiPassBlockTests.cs — design 003 R3: flat background, complete valid multi-pass worlds, request-order independence, Burst/GPU == sequential twins; Explicit R3Benchmark -> BenchmarkResults/R3MultiPass_aot_* (R3Layered_* before the rename)
 - SeamExperiments.cs — Explicit design 003 R2 experiments (four-colour waves, block refill, BorisTheBrave layered blocks over a flat background) -> BenchmarkResults/seams/r2_*.csv
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 
 ## Tools
 - Tools/benchmark/aggregate.py — offline statistics from raw results (median/IQR/bootstrap CI, rates, skipped counts, tile JSD)
-- Tools/benchmark/chunk_summary.py — chunk-suite worlds.csv → chunk_summary.csv (medians per tileset/world/method, wave-1 chunks/s); --by-method table
+- Tools/benchmark/chunk_summary.py — chunk-suite worlds.csv → chunk_summary.csv (medians per tileset/world/method/strategy, whole-world and wave-1 chunks/s, multi-pass columns); --by-method tables
 
 ## Packages/com.hollowblink.procedural-wfc-3d-map-generator (published tool package; only change: #if UNITY_EDITOR guard in WaveFunction3DGPUChunks.cs, user-approved 2026-12-16, needed for player builds)
 - Runtime/Tile3D.cs, Tileset.cs — tile/socket data model; Runtime/Essential Prefabs/SOLID, EMPTY (weight 0)

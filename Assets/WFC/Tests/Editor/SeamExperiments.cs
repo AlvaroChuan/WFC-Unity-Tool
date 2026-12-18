@@ -197,44 +197,6 @@ namespace WFC.Core.Tests
             Debug.Log(log.ToString());
         }
 
-        /// <summary>
-        /// A column of tiles, one per layer, each compatible with itself in X and Z, stacking validly (floor/ceiling
-        /// forced): repeated everywhere it is a valid flat world. Prefers positive weight, then the lowest index. Null if none.
-        /// </summary>
-        static int[] FlatColumn(TileTables t, int h)
-        {
-            ulong self = 0;
-            for (int i = 0; i < t.TileCount; i++)
-                if ((t.AllowedMask(Direction.Right, i) & (1UL << i)) != 0 && (t.AllowedMask(Direction.Up, i) & (1UL << i)) != 0) self |= 1UL << i;
-            var dom = new ulong[h];
-            for (int y = 0; y < h; y++)
-            {
-                ulong m = self;
-                if (y == 0 && t.FloorTile >= 0) m &= 1UL << t.FloorTile;
-                if (y == h - 1 && t.CeilingTile >= 0) m &= 1UL << t.CeilingTile;
-                if (y > 0)
-                {
-                    ulong reach = 0;
-                    for (ulong p = dom[y - 1]; p != 0; p &= p - 1) reach |= t.AllowedMask(Direction.Above, Bits.TrailingZeroCount(p));
-                    m &= reach;
-                }
-                if (m == 0) return null;
-                dom[y] = m;
-            }
-            var col = new int[h];
-            ulong allowed = dom[h - 1];
-            for (int y = h - 1; y >= 0; y--)
-            {
-                ulong m = dom[y] & allowed;
-                int pick = -1;
-                for (ulong p = m; p != 0; p &= p - 1) { int i = Bits.TrailingZeroCount(p); if (t.Weights[i] > 0) { pick = i; break; } }
-                if (pick < 0) pick = Bits.TrailingZeroCount(m);
-                col[y] = pick;
-                allowed = t.AllowedMask(Direction.Below, pick);
-            }
-            return col;
-        }
-
         // ------------------------------------------------------------------ 3. BorisTheBrave layered blocks
 
         [Test, Explicit, Category("Research")]
@@ -251,7 +213,7 @@ namespace WFC.Core.Tests
             foreach (string ts in TestProblems.TilesetNames())
             {
                 TileTables t = TestProblems.Tables(ts);
-                int[] flatCol = FlatColumn(t, H);
+                int[] flatCol = SeamAnalysis.FlatColumn(t, H);
                 if (flatCol == null) { log.AppendLine($"{ts}: no flat background exists, skipped"); continue; }
                 var bg = new World(t, W, H, D);
                 for (int y = 0; y < H; y++)

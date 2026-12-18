@@ -15,6 +15,8 @@ namespace WFC.Core
         public const uint TileChoice = 2;
         /// <summary>Chunk seeds of a chunked world (design 002): Mix(Mix(Key(seed, Chunk), cx), cz). Host-side only.</summary>
         public const uint Chunk = 3;
+        /// <summary>Block seeds of multi-pass blocks (design 003 R3): Mix(Mix(Mix(Key(seed, Block), pass), bx), bz). Host-side only.</summary>
+        public const uint Block = 4;
 
         public static uint Hash(uint v)
         {
