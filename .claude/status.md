@@ -66,17 +66,19 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 - Wavefront profiling (2026-12-18, [reference](docs/reference/wavefront-profiling.md)): counters + timing kernels +
   Explicit test `WavefrontProfiling`. On the 4080 Laptop, CPU-Bitmask-AC3 beats the GPU at 16/32/64 (6 vs 17, 28 vs 63, 118 vs 503 ms).
   Cause: ~1.3 levels × ~9 cells per collapse (<1 % thread use); serial Support loops dominate; argmin grows with the square of the size (54 % at 64).
-  Barriers are only 3-7 %. 139/139 tests pass. Not committed yet.
+  Barriers are only 3-7 %. 139/139 tests pass. Committed 5cdcda1.
 - GPU step 1, 4-bit Support lookup table (gsNibble in WavefrontAc3.compute): identical counts, GPU 32x8x32 63 -> 47 ms,
-  64x8x64 502 -> 427 ms (laptop). 139/139 pass. Not committed yet.
+  64x8x64 502 -> 427 ms (laptop). 139/139 pass. Committed 5cdcda1.
 
 ## In progress
 - Nothing.
 
 ## Next
 00. GPU-only optimisation track (user: CPU ideas such as Burst/SIMD wait until the GPU catches up; goal = fastest WFC).
-   Order: (2) entropy in groupshared for the argmin; (3) switch to D3D12 + DXC wave intrinsics, many threads per revision
-   (WaveActiveBitOr/WaveActiveMin); then batched chunks. Re-run `WavefrontProfiling` after each step, same session.
+   Step 2 (groupshared entropy for argmin) and step 3 (split each level across the group, the D3D11 form of "many
+   threads per revision") were tried and rejected: no gain (reference doc), so D3D12 wave intrinsics are not expected
+   to help either. Hypothesis: each level is limited by a chain of dependent device-memory accesses. Next candidate:
+   all per-cell state in groupshared memory = the chunk kernel (merge with item 0). Re-run `WavefrontProfiling` after each step.
 0. Open-world direction (user goal: fastest WFC, GPU, no main-thread stalls): next is a design doc for batched chunks
    (one persistent thread group per chunk, AsyncGPUReadback, chunk-border strategy, new metrics: main-thread ms/frame,
    p99 frame time, chunks/s) plus a Burst/Jobs CPU baseline to beat. Questions pending to the user: chunk size and tile

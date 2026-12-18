@@ -46,6 +46,27 @@ _2026-12-18. Tool: `Assets/WFC/Tests/Editor/WavefrontProfiling.cs` (Explicit tes
 The CPU moved by 20–30 % between runs with no code change (laptop power and thermal state), so only same-session comparisons are meaningful.
 The argmin now dominates at 64 (271 of 427 ms).
 
+## Step 2 (rejected): groupshared entropy for the argmin (2026-12-18, same laptop)
+Tried: 1 byte per cell in groupshared memory (up to 16k cells), skip the hash for cells that cannot beat the best, then
+also skip `InterlockedMin` for threads that cannot win. Counts identical, but no gain: 32x8x32 46.8 -> 47.4 -> 47.8 ms
+(argmin 9.5 -> 8.5 -> 10.1); 64x8x64 (device-memory fallback path) 427 -> 488 ms, worse in both runs (extra branch and
+register pressure; FXC warning X4714). Reverted. So the argmin at <= 32x8x32 is not limited by device-memory reads or
+atomic contention, but by its per-step fixed cost (3 barriers + a short serial loop): about 1.5 µs per step. At 64x8x64 it
+is device-memory bound (about 11 µs per step), which a groupshared copy cannot hold.
+Conclusion: at 32x8x32 even a free argmin would only give 47 -> ~37 ms against CPU ~20 ms. The `work` part (revisions)
+must use more threads; that needs wave intrinsics (D3D12 + DXC) or a different decomposition.
+
+## Step 3 (rejected): split each level across the group (2026-12-18, same laptop)
+Tried: per level, one thread per (queued cell, direction, 4-tile group) doing one lookup + groupshared InterlockedOr,
+then one thread per cell intersects the 6 results (~490 busy threads instead of ~9). Same collapses and revisions on all
+45 runs, but no gain: 32x8x32 46.8 -> 45.6 ms (work 31.9 -> 30.5), 64x8x64 427 -> 434 ms. Reverted.
+Reading: the cost of a level (about 3.9 µs at 32x8x32) does not depend on how many threads share the arithmetic. Hypothesis
+(not yet measured in isolation): it is a chain of dependent device-memory accesses per level, each a few hundred ns:
+Queue -> Chosen -> neighbour Masks -> Masks write -> Stamp InterlockedMax (global atomic) -> Queue write ->
+AllMemoryBarrier, plus the serial collapse on thread 0 (tile choice + 6 enqueues with global atomics).
+If so, the lever is keeping all per-cell state in groupshared memory (masks 8 B/cell, chosen/queued as bitsets), which
+only fits small chunks (about 16x8x16 with 64 tiles next to the 12 KB lookup table). That is the chunk kernel design.
+
 ## Implications / options (not yet decided)
 - A single solve on one SM is latency-bound. The GPU's case is **throughput**: one chunk per thread group across all SMs
   (58 on the 4080 Laptop, 68 on the 3080). The fair rival there is a multi-core Burst/Jobs CPU, not one core.
