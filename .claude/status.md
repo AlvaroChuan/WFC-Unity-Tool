@@ -77,6 +77,10 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 - Nothing.
 
 ## Next
+000. FIRST (user, 2026-12-18): ADR-012 (Proposed): confirm the taxonomy/rule with the user, then: family + axes in
+   SolverRegistry, Lab and summary.csv grouped by family, restore GPU-Wavefront-AC3-MultiDispatch from 73d969a,
+   register GPU-Wavefront-AC3-Shared, tag the lookup-table step. Then option 1 (batched chunks), then option 2
+   (parallel collapses), each kept as its own variant/family.
 00. GPU single-solve track concluded (reference doc, steps 1-4). Only step 1 (lookup table) and step 4 (shared-state kernel,
    ~15 %) helped; the floor is ~10 synchronised phases per sequential collapse. Decision pending with the user:
    (a) throughput, batched chunks built on GpuWavefrontSharedSolver (recommended next), or (b) parallel collapses
