@@ -106,11 +106,12 @@ Design 002 (batched chunks, open world): GPU batched chunks vs Burst/Jobs CPU, a
   over an auto-found flat background: every block succeeds with 10 attempts, 0 % background left, ~4x one pass.
 
 ## In progress
-- Waiting for the user's decision on R3 (layered blocks as the seam strategy).
+- Nothing. User decided (2026-12-18): go ahead with R3 using BorisTheBrave layered blocks as the seam strategy;
+  start it in a fresh session.
 
 ## Next
 0. Seam research, design 003 (requirements from the user, 2026-12-18: order-independent, changes only out of view and
-   cheap, any tileset or automatic tileset diagnosis, never fails if possible). R0-R2 done. R3 (after user go-ahead):
+   cheap, any tileset or automatic tileset diagnosis, never fails if possible). R0-R2 done. R3 (approved by the user 2026-12-18):
    layered blocks as a border strategy in ChunkWorldGenerator on the batched GPU/Burst solvers, benchmark, then an ADR
    superseding ADR-013. Bounded backtracking not needed so far (no failures with 10 attempts).
 1. GPU streaming latency (reference doc, improvement targets): double-buffered batches, one readback, Burst packing.
