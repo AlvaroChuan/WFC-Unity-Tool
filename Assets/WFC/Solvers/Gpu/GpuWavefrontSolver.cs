@@ -12,9 +12,12 @@ namespace WFC.Solvers.Gpu
     /// well below the driver watchdog) and after a contradiction (the host starts a new attempt: full restart).
     /// Same decisions as the removed multi-dispatch version (commit 73d969a; selection key, tie-break, tile choice, RNG keys), hence same maps.
     /// </summary>
-    public sealed class GpuWavefrontSolver : GpuSolverBase
+    public class GpuWavefrontSolver : GpuSolverBase
     {
         public override string Name => "GPU-Wavefront-AC3";
+
+        /// <summary>False for kernels that keep the queues in groupshared memory (no Stamp/Queue buffers).</summary>
+        protected virtual bool UsesDeviceQueues => true;
 
         private const double TargetDispatchMs = 30;
         private const int StatusYielded = 0, StatusSuccess = 1, StatusContradiction = 2;
@@ -71,8 +74,11 @@ namespace WFC.Solvers.Gpu
             initChosen = CreateBuffer(n, sizeof(int));
             masks = CreateBuffer(n, sizeof(uint) * 2);
             chosen = CreateBuffer(n, sizeof(int));
-            stamp = CreateBuffer(n, sizeof(uint));
-            queue = CreateBuffer(n * 2, sizeof(uint));
+            if (UsesDeviceQueues)
+            {
+                stamp = CreateBuffer(n, sizeof(uint));
+                queue = CreateBuffer(n * 2, sizeof(uint));
+            }
             state = CreateBuffer(8, sizeof(uint));
 
             allowed.SetData(table);
@@ -88,8 +94,11 @@ namespace WFC.Solvers.Gpu
             Shader.SetBuffer(kSolve, "InitChosen", initChosen);
             Shader.SetBuffer(kSolve, "Masks", masks);
             Shader.SetBuffer(kSolve, "Chosen", chosen);
-            Shader.SetBuffer(kSolve, "Stamp", stamp);
-            Shader.SetBuffer(kSolve, "Queue", queue);
+            if (UsesDeviceQueues)
+            {
+                Shader.SetBuffer(kSolve, "Stamp", stamp);
+                Shader.SetBuffer(kSolve, "Queue", queue);
+            }
             Shader.SetBuffer(kSolve, "State", state);
 
             Shader.SetInt("totalTiles", tc);
@@ -143,6 +152,26 @@ namespace WFC.Solvers.Gpu
             var ids = new int[P.CellCount];
             chosen.GetData(ids);
             return ids;
+        }
+    }
+
+    /// <summary>
+    /// GPU-Wavefront-AC3-Shared (WavefrontAc3Shared.compute, experiment): same algorithm and maps as GPU-Wavefront-AC3,
+    /// with every per-cell state (masks, collapsed and dirty bitsets) in groupshared memory. Grids up to 2048 cells.
+    /// </summary>
+    public sealed class GpuWavefrontSharedSolver : GpuWavefrontSolver
+    {
+        public const int MaxCells = 2048; // MAX_CELLS in the kernel
+
+        public override string Name => "GPU-Wavefront-AC3-Shared";
+        protected override bool UsesDeviceQueues => false;
+
+        public GpuWavefrontSharedSolver(ComputeShader shader) : base(shader) { }
+
+        public override bool CanSolve(WfcProblem problem, out string reason)
+        {
+            if (problem.CellCount > MaxCells) { reason = $"{problem.CellCount} cells > {MaxCells} (groupshared state)"; return false; }
+            return base.CanSolve(problem, out reason);
         }
     }
 }

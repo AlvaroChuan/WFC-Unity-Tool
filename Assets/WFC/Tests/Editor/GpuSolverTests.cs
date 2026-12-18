@@ -254,6 +254,40 @@ namespace WFC.Core.Tests
             using (var solver = new GpuWavefrontSolver(Shader()))
                 Assert.IsTrue(solver.CanSolve(TestProblems.Problem("Mercum", 80, 50, 80), out string why), why);
         }
+
+        /// <summary>GPU-Wavefront-AC3-Shared (groupshared state) makes the same decisions, hence the same maps.</summary>
+        [Test]
+        public void SharedStateKernelMatchesDeviceKernel(
+            [ValueSource(typeof(TestProblems), nameof(TestProblems.TilesetNames))] string tileset)
+        {
+            var shared = AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3Shared.compute");
+            Assert.IsNotNull(shared);
+            foreach (var (x, y, z) in new[] { (16, 8, 16), (12, 5, 12), (7, 3, 9) })
+            {
+                WfcProblem p = TestProblems.Problem(tileset, x, y, z);
+                using (var a = new GpuWavefrontSolver(Shader()))
+                using (var b = new GpuWavefrontSharedSolver(shared))
+                {
+                    if (!b.CanSolve(p, out string why)) Assert.Ignore(why);
+                    for (uint seed = 1; seed <= 3; seed++)
+                    {
+                        WfcResult ra = a.Solve(p, seed, Budget), rb = b.Solve(p, seed, Budget);
+                        Assert.AreEqual(SolveStatus.Success, rb.Status, $"{x}x{y}x{z} seed {seed}: {rb.Message}");
+                        Assert.IsTrue(WfcValidator.Validate(p, rb.TileIds).IsValid, $"{x}x{y}x{z} seed {seed}");
+                        CollectionAssert.AreEqual(ra.TileIds, rb.TileIds, $"{x}x{y}x{z} seed {seed}");
+                        Assert.AreEqual(ra.Stats.Collapses, rb.Stats.Collapses);
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void SharedStateKernelRefusesLargeGrids()
+        {
+            var shared = AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3Shared.compute");
+            using (var b = new GpuWavefrontSharedSolver(shared))
+                Assert.IsFalse(b.CanSolve(TestProblems.Problem("Mercum", 32, 8, 32), out _));
+        }
     }
 }
 

@@ -27,6 +27,7 @@ namespace WFC.Core.Tests
     public class WavefrontProfiling
     {
         const string ShaderPath = "Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3.compute";
+        const string SharedShaderPath = "Assets/WFC/Solvers/Gpu/Shaders/WavefrontAc3Shared.compute";
         static readonly string[] Tilesets = { "Colis", "Mercum", "Phobos", "Platum", "Regio" };
         static readonly (int x, int y, int z)[] Sizes = { (16, 8, 16), (32, 8, 32), (64, 8, 64) };
         const uint Seeds = 3;
@@ -39,24 +40,29 @@ namespace WFC.Core.Tests
             if (!SystemInfo.supportsComputeShaders) Assert.Ignore("No compute shader support.");
             var shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);
             Assert.IsNotNull(shader, ShaderPath);
+            var sharedShader = AssetDatabase.LoadAssetAtPath<ComputeShader>(SharedShaderPath);
+            Assert.IsNotNull(sharedShader, SharedShaderPath);
 
             var csv = new StringBuilder();
             csv.AppendLine("gpu,cpu,tileset,x,y,z,cells,tiles,seed,status,attempts," +
                            "cpu_ms,cpu_collapses,cpu_revisions," +
                            "gpu_ms,gpu_collapses,gpu_revisions,levels,peak_queue,dispatches," +
                            "dispatch_ms,select_ms,barrier_ms,work_ms," +
-                           "cpu_us_per_collapse,gpu_us_per_collapse,levels_per_collapse,revisions_per_level,thread_use_pct");
+                           "cpu_us_per_collapse,gpu_us_per_collapse,levels_per_collapse,revisions_per_level,thread_use_pct," +
+                           "shared_ms,shared_levels,shared_same_map");
             var summary = new StringBuilder();
             string gpu = SystemInfo.graphicsDeviceName, cpu = SystemInfo.processorType;
 
             // Warm-up: compile/upload paths once.
             using (var warm = new GpuWavefrontSolver(shader)) warm.Solve(TestProblems.Problem("Mercum", 8, 4, 8), 1, Budget);
+            using (var warm = new GpuWavefrontSharedSolver(sharedShader)) warm.Solve(TestProblems.Problem("Mercum", 8, 4, 8), 1, Budget);
             new CpuBitmaskAc3Solver().Solve(TestProblems.Problem("Mercum", 8, 4, 8), 1, Budget);
             double dispatchMs = Median(Repeats, () => TimeBarriers(shader, 0));
 
             foreach (var size in Sizes)
             {
                 var rows = new List<double[]>(); // cpu_ms, gpu_ms, select, barrier, work, dispatch
+                var sharedRows = new List<double>();
                 foreach (string ts in Tilesets)
                 {
                     WfcProblem p = TestProblems.Problem(ts, size.x, size.y, size.z);
@@ -73,6 +79,16 @@ namespace WFC.Core.Tests
                             peak = solver.LastPeakQueue;
                         }
                         RunStats cs = c.Stats, gs = g.Stats;
+                        string sharedMs = "", sharedLevels = "", sharedSame = "";
+                        using (var sh = new GpuWavefrontSharedSolver(sharedShader))
+                            if (sh.CanSolve(p, out _))
+                            {
+                                WfcResult r = sh.Solve(p, seed, Budget);
+                                sharedMs = F(r.Stats.SolveMs);
+                                sharedLevels = sh.LastPropagationLevels.ToString(CultureInfo.InvariantCulture);
+                                sharedSame = (r.Status == g.Status && r.TileIds.SequenceEqual(g.TileIds)).ToString();
+                                if (r.Status == SolveStatus.Success) sharedRows.Add(r.Stats.SolveMs);
+                            }
                         long steps = gs.Collapses + gs.Attempts; // +1 final (empty) selection per attempt
                         double selectMs = Median(Repeats, () => TimeSelect(shader, p.CellCount, steps)) - dispatchMs;
                         double barrierMs = Median(Repeats, () => TimeBarriers(shader, levels)) - dispatchMs;
@@ -88,6 +104,7 @@ namespace WFC.Core.Tests
                             F(hostMs), F(selectMs), F(barrierMs), F(workMs),
                             F(1000 * cs.SolveMs / Math.Max(1, cs.Collapses)), F(1000 * gs.SolveMs / Math.Max(1, gs.Collapses)),
                             F((double)levels / Math.Max(1, gs.Collapses)), F((double)gs.PropagationSteps / Math.Max(1, levels)), F(threadUse),
+                            sharedMs, sharedLevels, sharedSame,
                         }.Select(o => Convert.ToString(o, CultureInfo.InvariantCulture))));
                         if (g.Status == SolveStatus.Success && c.Status == SolveStatus.Success)
                             rows.Add(new[] { cs.SolveMs, gs.SolveMs, selectMs, barrierMs, workMs, hostMs, threadUse,
@@ -98,7 +115,8 @@ namespace WFC.Core.Tests
                 double M(int i) => Med(rows.Select(r => r[i]));
                 summary.AppendLine($"{size.x}x{size.y}x{size.z} (n={rows.Count}): CPU {M(0):F1} ms | GPU {M(1):F1} ms = " +
                                    $"select {M(2):F1} + barriers {M(3):F1} + work {M(4):F1} + host {M(5):F1} | " +
-                                   $"levels/collapse {M(7):F1}, thread use {M(6):F2}%");
+                                   $"levels/collapse {M(7):F1}, thread use {M(6):F2}%" +
+                                   (sharedRows.Count > 0 ? $" | GPU shared state {Med(sharedRows):F1} ms" : ""));
             }
 
             string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath), "BenchmarkResults", "profiling");

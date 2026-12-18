@@ -23,9 +23,10 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
 - Solvers/Gpu/GpuStructs.cs — blittable structs mirrored in HLSL; GpuBitmaskStructs (tile/cell struct building for bitmask kernels)
 - Solvers/Gpu/GpuPatchSolvers.cs — GPU-Patch-List, GPU-Patch-Bitmask, GPU-Patch-AC3-Bitmask (layered 4x1x4 patches, layer retry)
-- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 host driver: one persistent dispatch per solve, re-dispatch on yield/contradiction (ADR-011)
+- Solvers/Gpu/GpuWavefrontSolver.cs — GPU-Wavefront-AC3 host driver: one persistent dispatch per solve, re-dispatch on yield/contradiction (ADR-011); GpuWavefrontSharedSolver (groupshared-state kernel, not in SolverRegistry yet)
 - Solvers/Gpu/Shaders/PatchList.compute, PatchBitmask.compute, PatchAc3Bitmask.compute — patch kernels (CSMain)
 - Solvers/Gpu/Shaders/WavefrontAc3.compute — Kernel_Solve (whole loop in one 1024-thread group: argmin, collapse, AC-3 levels) + Kernel_TestSelect / Kernel_TestBarriers (test and profiling hooks); State[5..6] = levels, peak queue
+- Solvers/Gpu/Shaders/WavefrontAc3Shared.compute — GPU-Wavefront-AC3-Shared: same kernel with all cell state in groupshared (≤ 2048 cells; masks + collapsed/dirty bitsets)
 - Solvers/Gpu/Shaders/WfcRandom.hlsl — HLSL mirror of WfcRandom, included by every kernel
 - Solvers/Gpu/Shaders/WfcChoose.hlsl — ADR-006 tile choice, mirror of TileTables.ChooseWeighted; kernels define WFC_WEIGHT(t) before including
 
@@ -46,7 +47,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 ## Assets/WFC/Tests/Editor (asmdef WFC.Core.Tests, EditMode)
 - TileTablesTests.cs — parity vs verbatim legacy preprocessing, symmetry, masks, no asset mutation, choice rule
 - SolverTests.cs — CPU solvers valid/deterministic on all tilesets, restart path, list/mask choice agreement, list==bitmask twin maps; SelectionStructureTests; ValidatorTests; TestProblems helper
-- WavefrontProfiling.cs — Explicit profiling test: GPU wavefront vs CPU-Bitmask-AC3 time split -> BenchmarkResults/profiling/*.csv
+- WavefrontProfiling.cs — Explicit profiling test: GPU wavefront vs CPU-Bitmask-AC3 time split, plus the shared-state kernel where it fits -> BenchmarkResults/profiling/*.csv
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)

@@ -69,16 +69,18 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   Barriers are only 3-7 %. 139/139 tests pass. Committed 5cdcda1.
 - GPU step 1, 4-bit Support lookup table (gsNibble in WavefrontAc3.compute): identical counts, GPU 32x8x32 63 -> 47 ms,
   64x8x64 502 -> 427 ms (laptop). 139/139 pass. Committed 5cdcda1.
+- Rejected (reverted, documented): groupshared entropy for the argmin; each level split across the group.
+- GPU-Wavefront-AC3-Shared (WavefrontAc3Shared.compute): all cell state in groupshared, ≤ 2048 cells, identical maps,
+  16x8x16 11.2 -> 9.5 ms (CPU 5.4, laptop). 145/145 tests pass.
 
 ## In progress
 - Nothing.
 
 ## Next
-00. GPU-only optimisation track (user: CPU ideas such as Burst/SIMD wait until the GPU catches up; goal = fastest WFC).
-   Step 2 (groupshared entropy for argmin) and step 3 (split each level across the group, the D3D11 form of "many
-   threads per revision") were tried and rejected: no gain (reference doc), so D3D12 wave intrinsics are not expected
-   to help either. Hypothesis: each level is limited by a chain of dependent device-memory accesses. Next candidate:
-   all per-cell state in groupshared memory = the chunk kernel (merge with item 0). Re-run `WavefrontProfiling` after each step.
+00. GPU single-solve track concluded (reference doc, steps 1-4). Only step 1 (lookup table) and step 4 (shared-state kernel,
+   ~15 %) helped; the floor is ~10 synchronised phases per sequential collapse. Decision pending with the user:
+   (a) throughput, batched chunks built on GpuWavefrontSharedSolver (recommended next), or (b) parallel collapses
+   (algorithm change, ADR, maps differ). CPU Burst/SIMD ideas wait (user).
 0. Open-world direction (user goal: fastest WFC, GPU, no main-thread stalls): next is a design doc for batched chunks
    (one persistent thread group per chunk, AsyncGPUReadback, chunk-border strategy, new metrics: main-thread ms/frame,
    p99 frame time, chunks/s) plus a Burst/Jobs CPU baseline to beat. Questions pending to the user: chunk size and tile

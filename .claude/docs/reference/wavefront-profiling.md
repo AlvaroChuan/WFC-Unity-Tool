@@ -67,6 +67,17 @@ AllMemoryBarrier, plus the serial collapse on thread 0 (tile choice + 6 enqueues
 If so, the lever is keeping all per-cell state in groupshared memory (masks 8 B/cell, chosen/queued as bitsets), which
 only fits small chunks (about 16x8x16 with 64 tiles next to the 12 KB lookup table). That is the chunk kernel design.
 
+## Step 4: all per-cell state in groupshared memory (2026-12-18, same laptop)
+`WavefrontAc3Shared.compute` / `GpuWavefrontSharedSolver` (≤ 2048 cells, ≤ 64 tiles): masks in groupshared, collapsed
+and dirty bitsets replace Chosen/Stamp/Queue; device memory only at dispatch start/end. Identical maps (15/15 profiled,
+plus test `SharedStateKernelMatchesDeviceKernel`). 16x8x16 medians: CPU 5.4 ms, GPU 11.2 ms, GPU shared 9.5 ms;
+per level 5.4 -> 4.6 µs. The hypothesis is rejected: device-memory latency is only ~15 % of the cost.
+Remaining model (by elimination): a collapse goes through ~10 synchronised phases (argmin 3, clear, serial collapse on
+thread 0, ~1.3 levels × 3, end check). Each phase costs its slowest thread's critical path, ~0.3–0.5 µs on one SM.
+1,536 collapses × ~10 phases × ~0.4 µs ≈ the measured time. None of steps 2–4 reduced the number of phases.
+Conclusion: with one collapse per step, a single small map on one thread group has a floor that a native CPU likely beats.
+The ways out are throughput (many chunks, one per group) or fewer steps (parallel collapses; changes maps, needs an ADR).
+
 ## Implications / options (not yet decided)
 - A single solve on one SM is latency-bound. The GPU's case is **throughput**: one chunk per thread group across all SMs
   (58 on the 4080 Laptop, 68 on the 3080). The fair rival there is a multi-core Burst/Jobs CPU, not one core.

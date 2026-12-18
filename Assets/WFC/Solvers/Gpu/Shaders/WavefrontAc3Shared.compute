@@ -1,0 +1,281 @@
+#pragma kernel Kernel_Solve
+
+// GPU-Wavefront-AC3-Shared (experiment, 2026-12-18): WavefrontAc3.compute with ALL per-cell state in groupshared memory.
+// Hypothesis under test: a propagation level of the device-memory version costs ~4 µs because of a chain of dependent
+// device-memory accesses (queue, chosen, masks, stamp atomics), not because of arithmetic or barriers.
+// State per cell: domain mask (8 B), collapsed bit, dirty bit per level (bitsets replace the queues and stamps).
+// Device memory is read at the start of a dispatch and written at its end only.
+// Same decisions as WavefrontAc3.compute: selection key = entropy (8 bits) | tie-break noise (24 bits) keyed by
+// (seed, TieBreak, step, cell), lowest index among equal keys; tile choice keyed by (seed, TileChoice, step, cell);
+// AC-3 to the same unique fixed point. Hence the same maps. Limit: MAX_CELLS cells, 64 tiles.
+
+#include "WfcRandom.hlsl"
+
+#define THREADS 1024
+#define MAX_TILES 64
+#define MAX_CELLS 2048
+#define CELLS_PER_THREAD (MAX_CELLS / THREADS)
+#define WORDS (MAX_CELLS / 32)
+#define GROUPS (MAX_TILES / 4)
+#define NO_KEY 0xFFFFFFFFu
+
+uint totalCells, totalTiles, gridDimensionsX, gridDimensionsY, gridDimensionsZ;
+uint seed;
+uint startAttempt;  // 1 = reset the grid and propagate from the forced cells first
+uint collapseLimit; // collapses in this dispatch before yielding to the host
+
+StructuredBuffer<uint2> AllowedTable; // [t * 6 + d] = tiles allowed in direction d of tile t (TileTables.AllowedMask)
+StructuredBuffer<int> TileWeights;
+StructuredBuffer<uint2> InitMasks;    // initial domain per cell (forced cells: a single bit)
+StructuredBuffer<int> InitChosen;     // forced tile per cell, or -1
+RWStructuredBuffer<uint2> Masks;      // domain per cell between dispatches
+RWStructuredBuffer<int> Chosen;       // collapsed tile per cell, or -1 (written at the end of each dispatch)
+RWStructuredBuffer<uint> State;       // same layout as WavefrontAc3.compute
+
+#define ST_STATUS 0     // 0 = yielded, 1 = success, 2 = contradiction
+#define ST_SELECTION 1
+#define ST_COLLAPSES 2
+#define ST_REVISIONS 3
+#define ST_LEVELS 5
+#define ST_PEAKQUEUE 6
+
+// Support lookup by 4-bit groups (as in WavefrontAc3.compute): 12 KB.
+groupshared uint2 gsNibble[6 * GROUPS * 16];
+groupshared int gsWeight[MAX_TILES];
+#define WFC_WEIGHT(t) gsWeight[t]
+#include "WfcChoose.hlsl"
+
+groupshared uint2 gsMask[MAX_CELLS];       // 16 KB
+groupshared uint gsCollapsed[WORDS];       // bit per cell
+groupshared uint gsDirty[2 * WORDS];       // two levels of dirty bits (replace the queues)
+groupshared uint gsCount[2];               // cells newly marked in each dirty set
+groupshared uint gsFail, gsGroups;
+groupshared uint gsMinKey, gsMinIndex;
+groupshared uint gsRevisions, gsLevels, gsPeak;
+
+static const int3 Offsets[6] = { int3(0, 0, 1), int3(0, 0, -1), int3(1, 0, 0), int3(-1, 0, 0), int3(0, 1, 0), int3(0, -1, 0) };
+static const uint Opposite[6] = { 1, 0, 3, 2, 5, 4 };
+
+int Neighbour(uint index, uint d)
+{
+    int x = (int)(index % gridDimensionsX);
+    int z = (int)((index / gridDimensionsX) % gridDimensionsZ);
+    int y = (int)(index / (gridDimensionsX * gridDimensionsZ));
+    int3 n = int3(x, y, z) + Offsets[d];
+    if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= (int)gridDimensionsX || n.y >= (int)gridDimensionsY || n.z >= (int)gridDimensionsZ) return -1;
+    return n.x + n.z * (int)gridDimensionsX + n.y * (int)(gridDimensionsX * gridDimensionsZ);
+}
+
+bool IsCollapsed(uint c) { return ((gsCollapsed[c >> 5] >> (c & 31)) & 1u) != 0; }
+bool IsDirty(uint c, uint q) { return ((gsDirty[q * WORDS + (c >> 5)] >> (c & 31)) & 1u) != 0; }
+
+void MarkDirty(uint c, uint q)
+{
+    if (IsCollapsed(c)) return;
+    uint bit = 1u << (c & 31);
+    uint original;
+    InterlockedOr(gsDirty[q * WORDS + (c >> 5)], bit, original);
+    if ((original & bit) == 0) InterlockedAdd(gsCount[q], 1);
+}
+
+void MarkNeighbours(uint c, uint q)
+{
+    for (uint d = 0; d < 6; d++)
+    {
+        int n = Neighbour(c, d);
+        if (n >= 0) MarkDirty((uint)n, q);
+    }
+}
+
+uint2 Support(uint2 mask, uint dir)
+{
+    uint2 s = uint2(0, 0);
+    uint base = dir * GROUPS * 16;
+    uint groups = gsGroups;
+    for (uint g = 0; g < groups; g++)
+    {
+        uint word = g < 8 ? mask.x : mask.y;
+        s |= gsNibble[base + g * 16 + ((word >> ((g & 7) * 4)) & 15)];
+    }
+    return s;
+}
+
+// Level-synchronous AC-3 from dirty set 0 until no cell is dirty (or a contradiction). Called by every thread.
+// A cell whose mask a neighbour read half-updated (uint2 is not written atomically) is safe: each half only shrinks,
+// so the reader saw a superset, and the change marks that reader dirty for the next level.
+void Propagate(uint tid)
+{
+    uint cur = 0;
+    uint revisions = 0;
+    [loop] while (true)
+    {
+        GroupMemoryBarrierWithGroupSync();
+        uint count = gsCount[cur];
+        bool done = count == 0 || gsFail != 0;
+        GroupMemoryBarrierWithGroupSync();
+        if (done) break;
+        uint next = cur ^ 1;
+        if (tid == 0) { gsCount[next] = 0; gsLevels++; gsPeak = max(gsPeak, count); }
+        for (uint w = tid; w < WORDS; w += THREADS) gsDirty[next * WORDS + w] = 0;
+        GroupMemoryBarrierWithGroupSync();
+
+        for (uint k = 0; k < CELLS_PER_THREAD; k++)
+        {
+            uint c = tid + k * THREADS;
+            if (c >= totalCells || !IsDirty(c, cur) || IsCollapsed(c)) continue;
+            revisions++;
+            uint2 m = gsMask[c];
+            uint2 original = m;
+            for (uint d = 0; d < 6; d++)
+            {
+                int n = Neighbour(c, d);
+                if (n >= 0) m &= Support(gsMask[(uint)n], Opposite[d]);
+            }
+            if (m.x == original.x && m.y == original.y) continue;
+            gsMask[c] = m;
+            if ((m.x | m.y) == 0) { gsFail = 1; continue; }
+            MarkNeighbours(c, next);
+        }
+        cur = next;
+    }
+    if (revisions > 0) InterlockedAdd(gsRevisions, revisions);
+}
+
+// Global argmin over free cells, identical keys to WavefrontAc3.compute. Each thread scans its cells in ascending order.
+void Select(uint tid, uint step)
+{
+    if (tid == 0) { gsMinKey = NO_KEY; gsMinIndex = NO_KEY; }
+    GroupMemoryBarrierWithGroupSync();
+    uint tieKey = WfcMix(WfcKey(seed, WFC_RNG_TIEBREAK), step);
+    uint best = NO_KEY, bestIndex = NO_KEY;
+    for (uint k = 0; k < CELLS_PER_THREAD; k++)
+    {
+        uint c = tid + k * THREADS;
+        if (c >= totalCells || IsCollapsed(c)) continue;
+        uint2 m = gsMask[c];
+        uint e = countbits(m.x) + countbits(m.y);
+        if (e == 0) continue;
+        uint key = (e << 24) | (WfcMix(tieKey, c) >> 8);
+        if (key < best) { best = key; bestIndex = c; }
+    }
+    InterlockedMin(gsMinKey, best);
+    GroupMemoryBarrierWithGroupSync();
+    if (best != NO_KEY && best == gsMinKey) InterlockedMin(gsMinIndex, bestIndex);
+    GroupMemoryBarrierWithGroupSync();
+}
+
+void LoadTables(uint tid)
+{
+    for (uint i = tid; i < 6 * GROUPS * 16; i += THREADS)
+    {
+        uint dir = i / (GROUPS * 16), g = (i / 16) % GROUPS, v = i % 16;
+        uint2 s = uint2(0, 0);
+        for (uint b = 0; b < 4; b++)
+        {
+            uint t = g * 4 + b;
+            if ((v & (1u << b)) != 0 && t < totalTiles) s |= AllowedTable[t * 6 + dir];
+        }
+        gsNibble[i] = s;
+    }
+    for (uint t = tid; t < totalTiles; t += THREADS) gsWeight[t] = TileWeights[t];
+    if (tid == 0) gsGroups = (totalTiles + 3) / 4;
+}
+
+// Cell state device -> groupshared: from the initial buffers on a new attempt, else from the last dispatch.
+void LoadCells(uint tid, bool fresh)
+{
+    for (uint c = tid; c < MAX_CELLS; c += THREADS)
+        gsMask[c] = c < totalCells ? (fresh ? InitMasks[c] : Masks[c]) : uint2(0, 0);
+    for (uint w = tid; w < WORDS; w += THREADS)
+    {
+        uint bits = 0;
+        for (uint b = 0; b < 32; b++)
+        {
+            uint c = w * 32 + b;
+            if (c < totalCells && (fresh ? InitChosen[c] : Chosen[c]) >= 0) bits |= 1u << b;
+        }
+        gsCollapsed[w] = bits;
+        gsDirty[w] = 0;
+        gsDirty[WORDS + w] = 0;
+    }
+}
+
+void StoreCells(uint tid)
+{
+    for (uint c = tid; c < totalCells; c += THREADS)
+    {
+        uint2 m = gsMask[c];
+        Masks[c] = m;
+        Chosen[c] = IsCollapsed(c) ? (int)(m.x != 0 ? firstbitlow(m.x) : 32 + firstbitlow(m.y)) : -1;
+    }
+}
+
+[numthreads(THREADS, 1, 1)]
+void Kernel_Solve(uint tid : SV_GroupIndex)
+{
+    LoadTables(tid);
+    LoadCells(tid, startAttempt != 0);
+    if (tid == 0)
+    {
+        gsCount[0] = 0; gsCount[1] = 0;
+        gsFail = 0;
+        gsRevisions = 0;
+        gsLevels = 0;
+        gsPeak = State[ST_PEAKQUEUE];
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    uint status = 0;
+    uint step = State[ST_SELECTION];
+    uint collapses = 0;
+
+    if (startAttempt != 0)
+    {
+        // Initial propagation: every forced cell marks its free neighbours.
+        for (uint k = 0; k < CELLS_PER_THREAD; k++)
+        {
+            uint c = tid + k * THREADS;
+            if (c < totalCells && IsCollapsed(c)) MarkNeighbours(c, 0);
+        }
+        Propagate(tid);
+        if (gsFail != 0) status = 2;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    for (uint i = 0; status == 0 && i < collapseLimit; i++)
+    {
+        Select(tid, step);
+        step++;
+        bool finished = gsMinKey == NO_KEY;
+        // Fresh dirty set 0 for this collapse.
+        for (uint w = tid; w < WORDS; w += THREADS) gsDirty[w] = 0;
+        GroupMemoryBarrierWithGroupSync();
+        if (finished) { status = 1; break; }
+
+        if (tid == 0)
+        {
+            uint cell = gsMinIndex;
+            uint r = WfcMix(WfcMix(WfcKey(seed, WFC_RNG_TILECHOICE), step - 1), cell);
+            int tile = WfcChooseWeightedMask(gsMask[cell], totalTiles, r);
+            gsMask[cell] = tile < 32 ? uint2(1u << tile, 0) : uint2(0, 1u << (tile - 32));
+            gsCollapsed[cell >> 5] |= 1u << (cell & 31);
+            gsCount[0] = 0;
+            MarkNeighbours(cell, 0);
+        }
+        collapses++;
+        Propagate(tid);
+        if (gsFail != 0) status = 2;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    StoreCells(tid);
+    if (tid == 0)
+    {
+        State[ST_STATUS] = status;
+        State[ST_SELECTION] = step;
+        State[ST_COLLAPSES] += collapses;
+        State[ST_REVISIONS] += gsRevisions;
+        State[ST_LEVELS] += gsLevels;
+        State[ST_PEAKQUEUE] = gsPeak;
+    }
+}
