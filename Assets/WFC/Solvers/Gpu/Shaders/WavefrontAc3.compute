@@ -1,5 +1,6 @@
 #pragma kernel Kernel_Solve
 #pragma kernel Kernel_TestSelect
+#pragma kernel Kernel_TestBarriers
 
 // GPU-Wavefront-AC3, persistent form: the whole solve loop (argmin, collapse, AC-3 propagation to a fixed point) runs
 // inside ONE thread group, synchronised with group barriers instead of host round trips. The host dispatches once and
@@ -19,7 +20,7 @@ uint totalCells, totalTiles, gridDimensionsX, gridDimensionsY, gridDimensionsZ;
 uint seed;
 uint startAttempt;  // 1 = reset the grid and propagate from the forced cells first
 uint collapseLimit; // collapses in this dispatch before yielding to the host
-uint testSteps;     // Kernel_TestSelect only
+uint testSteps;     // Kernel_TestSelect / Kernel_TestBarriers only
 
 StructuredBuffer<uint2> AllowedTable; // [t * 6 + d] = tiles allowed in direction d of tile t (TileTables.AllowedMask)
 StructuredBuffer<int> TileWeights;
@@ -30,15 +31,22 @@ RWStructuredBuffer<int> Chosen;       // collapsed tile per cell, or -1
 RWStructuredBuffer<uint> Stamp;       // generation of the last queue the cell was appended to
 RWStructuredBuffer<uint> Queue;       // two queues: [0, totalCells) and [totalCells, 2 * totalCells)
 RWStructuredBuffer<uint> State;       // see ST_*; persists across dispatches and attempts
-RWStructuredBuffer<uint2> TestOut;    // Kernel_TestSelect: (cell, entropy) per step
+RWStructuredBuffer<uint2> TestOut;    // Kernel_TestSelect: (cell, entropy) per step; Kernel_TestBarriers: [0] = loop count
 
 #define ST_STATUS 0     // 0 = yielded, 1 = success, 2 = contradiction
 #define ST_SELECTION 1  // next selection step
 #define ST_COLLAPSES 2
 #define ST_REVISIONS 3  // cell revisions (PropagationSteps)
 #define ST_GENERATION 4
+#define ST_LEVELS 5      // propagation levels (one level = 3 group barriers), all dispatches
+#define ST_PEAKQUEUE 6   // largest level (queued cells) seen
 
-groupshared uint2 gsAllowed[MAX_TILES * 6];
+// Support lookup by 4-bit groups: gsNibble[(dir * 16 + g) * 16 + v] = OR of AllowedTable[t * 6 + dir] over the tiles
+// t = 4g + b whose bit b is set in v. Support(mask, dir) is then one lookup per group (9 for 33 tiles, 16 for 64)
+// instead of one per set bit. 6 * 16 * 16 * 8 bytes = 12 KB of groupshared memory.
+#define GROUPS (MAX_TILES / 4)
+groupshared uint2 gsNibble[6 * GROUPS * 16];
+groupshared uint gsGroups; // (totalTiles + 3) / 4
 groupshared int gsWeight[MAX_TILES];
 #define WFC_WEIGHT(t) gsWeight[t]
 #include "WfcChoose.hlsl"
@@ -48,6 +56,7 @@ groupshared uint gsFail;
 groupshared uint gsGeneration;
 groupshared uint gsMinKey, gsMinIndex;
 groupshared uint gsRevisions;
+groupshared uint gsLevels, gsPeakQueue;
 
 // Direction order (Direction.cs): Up=Z+, Down=Z-, Right=X+, Left=X-, Above=Y+, Below=Y-.
 static const int3 Offsets[6] = { int3(0, 0, 1), int3(0, 0, -1), int3(1, 0, 0), int3(-1, 0, 0), int3(0, 1, 0), int3(0, -1, 0) };
@@ -67,10 +76,13 @@ int Neighbour(uint index, uint d)
 uint2 Support(uint2 mask, uint dir)
 {
     uint2 s = uint2(0, 0);
-    uint m = mask.x;
-    while (m != 0) { uint t = firstbitlow(m); m &= m - 1; s |= gsAllowed[t * 6 + dir]; }
-    m = mask.y;
-    while (m != 0) { uint t = firstbitlow(m); m &= m - 1; s |= gsAllowed[(t + 32) * 6 + dir]; }
+    uint base = dir * GROUPS * 16;
+    uint groups = gsGroups;
+    for (uint g = 0; g < groups; g++)
+    {
+        uint word = g < 8 ? mask.x : mask.y;
+        s |= gsNibble[base + g * 16 + ((word >> ((g & 7) * 4)) & 15)];
+    }
     return s;
 }
 
@@ -124,7 +136,7 @@ void Propagate(uint tid)
         bool done = count == 0 || gsFail != 0;
         GroupMemoryBarrierWithGroupSync(); // every thread has read the control values (FXC: uniform flow before syncs)
         if (done) break;
-        if (tid == 0) { gsCount[cur ^ 1] = 0; gsGeneration++; }
+        if (tid == 0) { gsCount[cur ^ 1] = 0; gsGeneration++; gsLevels++; gsPeakQueue = max(gsPeakQueue, count); }
         AllMemoryBarrierWithGroupSync();
         uint stamp = gsGeneration + 1; // cells queued now belong to the next level
         for (uint i = tid; i < count; i += THREADS)
@@ -158,7 +170,18 @@ void Select(uint tid, uint step)
 
 void LoadTables(uint tid)
 {
-    for (uint i = tid; i < totalTiles * 6; i += THREADS) gsAllowed[i] = AllowedTable[i];
+    for (uint i = tid; i < 6 * GROUPS * 16; i += THREADS)
+    {
+        uint dir = i / (GROUPS * 16), g = (i / 16) % GROUPS, v = i % 16;
+        uint2 s = uint2(0, 0);
+        for (uint b = 0; b < 4; b++)
+        {
+            uint t = g * 4 + b;
+            if ((v & (1u << b)) != 0 && t < totalTiles) s |= AllowedTable[t * 6 + dir];
+        }
+        gsNibble[i] = s;
+    }
+    if (tid == 0) gsGroups = (totalTiles + 3) / 4;
     for (uint t = tid; t < totalTiles; t += THREADS) gsWeight[t] = TileWeights[t];
 }
 
@@ -172,6 +195,8 @@ void Kernel_Solve(uint tid : SV_GroupIndex)
         gsCount[0] = 0; gsCount[1] = 0;
         gsFail = 0;
         gsRevisions = 0;
+        gsLevels = 0;
+        gsPeakQueue = State[ST_PEAKQUEUE];
     }
     AllMemoryBarrierWithGroupSync();
 
@@ -229,6 +254,8 @@ void Kernel_Solve(uint tid : SV_GroupIndex)
         State[ST_COLLAPSES] += collapses;
         State[ST_REVISIONS] += gsRevisions;
         State[ST_GENERATION] = gsGeneration;
+        State[ST_LEVELS] += gsLevels;
+        State[ST_PEAKQUEUE] = gsPeakQueue;
     }
 }
 
@@ -242,4 +269,20 @@ void Kernel_TestSelect(uint tid : SV_GroupIndex)
         if (tid == 0) TestOut[s] = uint2(gsMinIndex, gsMinKey >> 24);
         GroupMemoryBarrierWithGroupSync();
     }
+}
+
+// Profiling hook: testSteps iterations of one propagation level's barrier pattern (All, Group, All) with no work.
+// Measures the fixed synchronisation cost a level pays regardless of how many cells it revises.
+[numthreads(THREADS, 1, 1)]
+void Kernel_TestBarriers(uint tid : SV_GroupIndex)
+{
+    if (tid == 0) gsLevels = 0;
+    for (uint s = 0; s < testSteps; s++)
+    {
+        AllMemoryBarrierWithGroupSync();
+        if (tid == 0) gsLevels++;
+        GroupMemoryBarrierWithGroupSync();
+        AllMemoryBarrierWithGroupSync();
+    }
+    if (tid == 0) TestOut[0] = uint2(gsLevels, 0);
 }

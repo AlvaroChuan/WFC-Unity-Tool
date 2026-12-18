@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-17_
+_Last updated: 2026-12-18_
 
 ## Current goal
 Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU and GPU WFC variants comparable under one benchmark protocol (PhD evaluation). Phase B (GPU optimisation) comes after.
@@ -63,10 +63,20 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
   ~310 ms as the replaced version: the "Wavefront got slower" observation came from legacy CPU timings including
   GameObject creation. Multi-dispatch version removed (last in 73d969a).
 
+- Wavefront profiling (2026-12-18, [reference](docs/reference/wavefront-profiling.md)): counters + timing kernels +
+  Explicit test `WavefrontProfiling`. On the 4080 Laptop, CPU-Bitmask-AC3 beats the GPU at 16/32/64 (6 vs 17, 28 vs 63, 118 vs 503 ms).
+  Cause: ~1.3 levels × ~9 cells per collapse (<1 % thread use); serial Support loops dominate; argmin grows with the square of the size (54 % at 64).
+  Barriers are only 3-7 %. 139/139 tests pass. Not committed yet.
+- GPU step 1, 4-bit Support lookup table (gsNibble in WavefrontAc3.compute): identical counts, GPU 32x8x32 63 -> 47 ms,
+  64x8x64 502 -> 427 ms (laptop). 139/139 pass. Not committed yet.
+
 ## In progress
 - Nothing.
 
 ## Next
+00. GPU-only optimisation track (user: CPU ideas such as Burst/SIMD wait until the GPU catches up; goal = fastest WFC).
+   Order: (2) entropy in groupshared for the argmin; (3) switch to D3D12 + DXC wave intrinsics, many threads per revision
+   (WaveActiveBitOr/WaveActiveMin); then batched chunks. Re-run `WavefrontProfiling` after each step, same session.
 0. Open-world direction (user goal: fastest WFC, GPU, no main-thread stalls): next is a design doc for batched chunks
    (one persistent thread group per chunk, AsyncGPUReadback, chunk-border strategy, new metrics: main-thread ms/frame,
    p99 frame time, chunks/s) plus a Burst/Jobs CPU baseline to beat. Questions pending to the user: chunk size and tile
@@ -79,6 +89,8 @@ Phase A of [design 001](docs/design/001-benchmark-methodology.md): make all CPU 
 
 ## Blockers / notes
 - User does not want devlogs for this project: don't ask.
+- Two machines, switched often: work desktop (RTX 3080) and laptop (RTX 4080 Laptop, i7-13700HX). Numbers from different
+  machines are not comparable; final experiments will all run on one PC. Always note the machine next to a number.
 - Run tests with the Editor open, via the Pipeline CLI (`unity` on PATH, Editor server on port 7800):
   `unity command --project-path . test run --mode editor --filter-type assembly --filter WFC.Core.Tests --async-tests true`,
   then poll `unity command --project-path . test status --id <id> --detail failures`. Full suite ≈ 48 s.

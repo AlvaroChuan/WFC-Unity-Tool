@@ -17,4 +17,5 @@
 - [ADR-011 Persistent wavefront kernel](adr/ADR-011-persistent-wavefront-kernel.md) — Accepted — GPU-Wavefront-AC3 runs its whole loop in one thread group: 1-3 syncs per solve, ~18x faster, same maps
 
 ## Reference
+- [Wavefront profiling](reference/wavefront-profiling.md) — 2026-12-18 — why one GPU wavefront solve loses to CPU AC3: ~9 cells/level, serial Support loops, O(N²) argmin
 - [Benchmark runbook](reference/benchmark-runbook.md) — configure suites, run in Editor / IL2CPP player, output files, offline aggregation

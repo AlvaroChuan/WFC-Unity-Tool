@@ -25,6 +25,10 @@ namespace WFC.Solvers.Gpu
 
         public GpuWavefrontSolver(ComputeShader shader) : base(shader) { }
 
+        /// <summary>Profiling counters of the last solve: propagation levels (3 group barriers each) and the largest level.</summary>
+        public long LastPropagationLevels { get; private set; }
+        public long LastPeakQueue { get; private set; }
+
         public override bool CanSolve(WfcProblem problem, out string reason)
         {
             if (!problem.Tables.SupportsMask64) { reason = $"{problem.Tables.TileCount} tiles > 64"; return false; }
@@ -118,6 +122,8 @@ namespace WFC.Solvers.Gpu
 
                     Stats.Collapses = st[2];
                     Stats.PropagationSteps = st[3];
+                    LastPropagationLevels = st[5];
+                    LastPeakQueue = st[6];
                     if (st[0] == StatusSuccess) return SolveStatus.Success;
                     if (st[0] == StatusContradiction) { Stats.Contradictions++; break; }
 
