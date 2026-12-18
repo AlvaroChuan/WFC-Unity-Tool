@@ -74,5 +74,10 @@ Others (AC-4, patch, MultiDispatch) refuse constrained problems in `CanSolve` (U
 7. Runs and findings in reference/batched-chunks.md.
 
 ## Open questions
-- Seam failure rate per tileset (unknown until measured). If it is high, a repair strategy needs its own ADR.
+- **Seam failures (measured 2026-12-18, reference/batched-chunks.md): ~100 % of second-wave chunks are unsatisfiable**
+  because of corner cells between two perpendicular finished neighbours. Needs a user decision and a new ADR before
+  the world benchmarks mean anything. Candidates: (a) modify-in-blocks: a chunk also re-solves the touching border band
+  of its finished neighbours (neighbours change after finishing); (b) overlap: chunks own a shared margin that the later
+  chunk may rewrite; (c) seams first at a coarser level, then interiors; (d) independent chunks + seam re-solve
+  (alternative rejected in ADR-013, worth re-opening).
 - Best threads per chunk group (measured in step 7).

@@ -19,6 +19,7 @@ namespace WFC.Core
         BudgetExhausted,   // time or attempt limit reached without a valid map
         Cancelled,
         Unsupported,       // the solver cannot handle this problem (e.g. > 64 tiles for a bitmask variant)
+        Unsatisfiable,     // border constraints leave a cell with no tile (detected before solving, ADR-013)
     }
 
     /// <summary>

@@ -27,7 +27,7 @@ uint collapseLimit; // collapses in this dispatch before yielding to the host
 StructuredBuffer<uint2> AllowedTable; // [t * 6 + d] = tiles allowed in direction d of tile t (TileTables.AllowedMask)
 StructuredBuffer<int> TileWeights;
 StructuredBuffer<uint2> InitMasks;    // initial domain per cell (forced cells: a single bit)
-StructuredBuffer<int> InitChosen;     // forced tile per cell, or -1
+StructuredBuffer<int> InitChosen;     // forced tile per cell, -1 free, -2 free with a border constraint (seeds propagation, ADR-013)
 RWStructuredBuffer<uint2> Masks;      // domain per cell between dispatches
 RWStructuredBuffer<int> Chosen;       // collapsed tile per cell, or -1 (written at the end of each dispatch)
 RWStructuredBuffer<uint> State;       // same layout as WavefrontAc3.compute
@@ -231,11 +231,11 @@ void Kernel_Solve(uint tid : SV_GroupIndex)
 
     if (startAttempt != 0)
     {
-        // Initial propagation: every forced cell marks its free neighbours.
+        // Initial propagation: every forced or constrained cell marks its free neighbours.
         for (uint k = 0; k < CELLS_PER_THREAD; k++)
         {
             uint c = tid + k * THREADS;
-            if (c < totalCells && IsCollapsed(c)) MarkNeighbours(c, 0);
+            if (c < totalCells && InitChosen[c] != -1) MarkNeighbours(c, 0);
         }
         Propagate(tid);
         if (gsFail != 0) status = 2;

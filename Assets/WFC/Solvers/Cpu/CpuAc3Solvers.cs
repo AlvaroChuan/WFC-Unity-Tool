@@ -7,11 +7,14 @@ namespace WFC.Solvers.Cpu
     /// Shared AC-3 queue logic of legacy WaveFunction3DAC3 / WaveFunction3DBitmaskAC3.
     /// Boundary cells seed the queue; after each collapse its neighbours are enqueued and the queue is processed
     /// until empty. A cell whose domain shrinks enqueues its neighbours. PropagationSteps = cell evaluations.
+    /// Border constraints (ADR-013): constrained cells start from their initial mask and seed the queue like forced cells.
     /// </summary>
     public abstract class CpuAc3SolverBase : CpuSolverBase
     {
         private Queue<int> queue;
         private bool[] inQueue;
+
+        protected override bool SupportsConstraints => true;
 
         protected override void Allocate()
         {
@@ -23,6 +26,8 @@ namespace WFC.Solvers.Cpu
         protected abstract void AllocateDomains();
         protected abstract void ResetDomains();
         protected abstract void Fix(int c, int tile);
+        /// <summary>Narrow free cell c to mask (its initial constrained domain) and update its entropy.</summary>
+        protected abstract void Restrict(int c, ulong mask);
         protected abstract int Choose(int c);
         /// <summary>Re-evaluate cell c against its neighbours; true if its domain shrank.</summary>
         protected abstract bool Revise(int c);
@@ -36,9 +41,18 @@ namespace WFC.Solvers.Cpu
             for (int c = 0; c < N; c++)
             {
                 int f = P.ForcedTile(c);
-                if (f < 0) continue;
-                Fix(c, f);
-                EnqueueNeighbours(c);
+                if (f >= 0)
+                {
+                    Fix(c, f);
+                    EnqueueNeighbours(c);
+                }
+                else if (P.IsConstrained(c))
+                {
+                    ulong m = P.InitialMask(c);
+                    if (m == 0) return AttemptOutcome.Contradiction;
+                    Restrict(c, m);
+                    EnqueueNeighbours(c);
+                }
             }
             if (!Propagate()) return AttemptOutcome.Contradiction;
 
@@ -117,6 +131,12 @@ namespace WFC.Solvers.Cpu
             MarkCollapsed(c, tile);
         }
 
+        protected override void Restrict(int c, ulong mask)
+        {
+            dom.SetFromMask(c, mask);
+            SetEntropy(c, dom.Len[c]);
+        }
+
         protected override int Choose(int c) => T.ChooseWeighted(dom.Items, dom.Offset(c), dom.Len[c], TileDraw(c));
 
         protected override bool Revise(int c)
@@ -168,6 +188,12 @@ namespace WFC.Solvers.Cpu
         {
             mask[c] = 1UL << tile;
             MarkCollapsed(c, tile);
+        }
+
+        protected override void Restrict(int c, ulong m)
+        {
+            mask[c] = m;
+            SetEntropy(c, Bits.PopCount(m));
         }
 
         protected override int Choose(int c) => T.ChooseWeighted(mask[c], TileDraw(c));

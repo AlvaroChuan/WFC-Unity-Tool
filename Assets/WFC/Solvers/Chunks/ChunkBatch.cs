@@ -1,0 +1,145 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using WFC.Core;
+
+namespace WFC.Solvers.Chunks
+{
+    /// <summary>Host-side cost of one batch (design 002): what the main thread spent and how often it touched the GPU.</summary>
+    public sealed class BatchStats
+    {
+        public double MainThreadMs;  // time inside Begin + Poll calls
+        public double WallMs;        // Begin to the Poll that finished the batch
+        public int Polls;
+        public int GpuDispatches;
+        public int HostSyncs;        // blocking GPU -> CPU reads
+        public long GpuBufferBytes;
+    }
+
+    /// <summary>
+    /// Solves a batch of chunk problems (same tables and size). Begin starts the batch; Poll advances it and returns
+    /// true once every chunk is finished. Synchronous use: Begin, then Poll until true. Live use: one Poll per frame.
+    /// Budget: MaxAttempts per chunk, MaxSeconds for the whole batch.
+    /// </summary>
+    public interface IChunkBatchSolver : IDisposable
+    {
+        string Name { get; }
+        bool CanSolve(WfcProblem sample, out string reason);
+        void Begin(IReadOnlyList<WfcProblem> problems, IReadOnlyList<uint> seeds, SolveBudget budget);
+        bool Poll();
+        bool IsRunning { get; }
+        /// <summary>One result per problem, valid after Poll returned true.</summary>
+        WfcResult[] Results { get; }
+        BatchStats Stats { get; }
+    }
+
+    /// <summary>Baseline: any constraint-capable <see cref="IWfcSolver"/>, one chunk after another inside Begin.</summary>
+    public sealed class SequentialChunkSolver : IChunkBatchSolver
+    {
+        private readonly IWfcSolver solver;
+        public SequentialChunkSolver(IWfcSolver solver) { this.solver = solver; }
+
+        public string Name => "Seq:" + solver.Name;
+        public bool IsRunning { get; private set; }
+        public WfcResult[] Results { get; private set; }
+        public BatchStats Stats { get; private set; }
+
+        public bool CanSolve(WfcProblem sample, out string reason) => solver.CanSolve(sample, out reason);
+
+        public void Begin(IReadOnlyList<WfcProblem> problems, IReadOnlyList<uint> seeds, SolveBudget budget)
+        {
+            var clock = Stopwatch.StartNew();
+            budget = budget ?? SolveBudget.Default;
+            Stats = new BatchStats();
+            Results = new WfcResult[problems.Count];
+            for (int i = 0; i < problems.Count; i++)
+            {
+                double left = Math.Max(0, budget.MaxSeconds - clock.Elapsed.TotalSeconds);
+                var b = new SolveBudget { MaxSeconds = left, MaxAttempts = budget.MaxAttempts, Cancellation = budget.Cancellation };
+                Results[i] = solver.Solve(problems[i], seeds[i], b);
+                Stats.GpuDispatches += Results[i].Stats.GpuDispatches;
+                Stats.HostSyncs += Results[i].Stats.HostSyncs;
+                Stats.GpuBufferBytes = Math.Max(Stats.GpuBufferBytes, Results[i].Stats.GpuBufferBytes);
+            }
+            Stats.MainThreadMs = Stats.WallMs = clock.Elapsed.TotalMilliseconds;
+            IsRunning = true;
+        }
+
+        public bool Poll()
+        {
+            Stats.Polls++;
+            IsRunning = false;
+            return true;
+        }
+
+        public void Dispose() => solver.Dispose();
+    }
+
+    /// <summary>Outcome of generating a rectangular world ahead of time.</summary>
+    public sealed class WorldResult
+    {
+        public readonly Dictionary<ChunkCoord, int[]> Tiles = new Dictionary<ChunkCoord, int[]>();       // successful chunks
+        public readonly Dictionary<ChunkCoord, WfcResult> Chunks = new Dictionary<ChunkCoord, WfcResult>(); // every chunk
+        public int Batches;
+        public int FailedChunks;
+        public double TotalMs;
+        public double MainThreadMs;
+        public int GpuDispatches, HostSyncs;
+        public long Attempts, Collapses;
+        public ValidationReport Validation;   // whole world, seams included (null if not validated)
+
+        public int[] TilesOf(ChunkCoord c) => Tiles.TryGetValue(c, out int[] t) ? t : null;
+    }
+
+    /// <summary>Ahead-of-time world generation (design 002): batches picked by <see cref="ChunkScheduler"/> in row order.</summary>
+    public static class ChunkWorldGenerator
+    {
+        public static WorldResult GenerateGrid(ChunkWorldSpec spec, IChunkBatchSolver solver, int cx, int cz, SolveBudget budget,
+            int maxBatch = int.MaxValue, bool validate = true)
+        {
+            var world = new WorldResult();
+            var pending = new List<ChunkCoord>();
+            for (int z = 0; z < cz; z++)
+                for (int x = 0; x < cx; x++) pending.Add(new ChunkCoord(x, z));
+            var none = new List<ChunkCoord>();
+
+            var clock = Stopwatch.StartNew();
+            while (pending.Count > 0)
+            {
+                if (budget != null && budget.Cancellation.IsCancellationRequested) break;
+                List<ChunkCoord> batch = ChunkScheduler.PickBatch(pending, none, maxBatch);
+                var problems = new List<WfcProblem>(batch.Count);
+                var seeds = new List<uint>(batch.Count);
+                foreach (ChunkCoord c in batch)
+                {
+                    problems.Add(spec.BuildProblem(c, world.TilesOf));
+                    seeds.Add(spec.ChunkSeed(c));
+                }
+                solver.Begin(problems, seeds, budget);
+                while (!solver.Poll()) { }
+                world.Batches++;
+                world.MainThreadMs += solver.Stats.MainThreadMs;
+                world.GpuDispatches += solver.Stats.GpuDispatches;
+                world.HostSyncs += solver.Stats.HostSyncs;
+                for (int i = 0; i < batch.Count; i++)
+                {
+                    WfcResult r = solver.Results[i];
+                    world.Chunks[batch[i]] = r;
+                    world.Attempts += r.Stats.Attempts;
+                    world.Collapses += r.Stats.Collapses;
+                    if (r.Success) world.Tiles[batch[i]] = r.TileIds;
+                    else world.FailedChunks++;
+                    pending.Remove(batch[i]);
+                }
+            }
+            world.TotalMs = clock.Elapsed.TotalMilliseconds;
+
+            if (validate)
+            {
+                var (p, tiles) = spec.Assemble(cx, cz, world.TilesOf);
+                world.Validation = WfcValidator.Validate(p, tiles);
+            }
+            return world;
+        }
+    }
+}

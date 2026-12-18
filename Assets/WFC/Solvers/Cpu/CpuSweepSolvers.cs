@@ -13,6 +13,7 @@ namespace WFC.Solvers.Cpu
     public sealed class CpuListSolver : CpuSolverBase
     {
         public override string Name => "CPU-List";
+        protected override bool SupportsConstraints => true;
 
         private ListDomains dom;
         private SupportMarks marks;
@@ -32,6 +33,7 @@ namespace WFC.Solvers.Cpu
             {
                 int f = P.ForcedTile(c);
                 if (f >= 0) Fix(c, f);
+                else if (P.IsConstrained(c)) { dom.SetFromMask(c, P.InitialMask(c)); SetEntropy(c, dom.Len[c]); }
             }
 
             while (true)
@@ -82,6 +84,7 @@ namespace WFC.Solvers.Cpu
     public sealed class CpuBitmaskSolver : CpuSolverBase
     {
         public override string Name => "CPU-Bitmask";
+        protected override bool SupportsConstraints => true;
 
         private ulong[] mask;
         private ulong[][] table; // table[d][t] = tiles allowed in direction d of tile t
@@ -106,6 +109,7 @@ namespace WFC.Solvers.Cpu
             {
                 int f = P.ForcedTile(c);
                 if (f >= 0) Fix(c, f);
+                else if (P.IsConstrained(c)) { mask[c] = P.InitialMask(c); SetEntropy(c, Bits.PopCount(mask[c])); }
             }
 
             while (true)

@@ -6,7 +6,7 @@ namespace WFC.Core
     {
         public int UnassignedCells;      // tile id outside [0, TileCount)
         public int AdjacencyViolations;  // face-adjacent pairs not allowed by the tables (each pair counted once)
-        public int BoundaryViolations;   // floor/ceiling cells not holding the forced tile
+        public int BoundaryViolations;   // floor/ceiling cells not holding the forced tile, or cells outside their constraint (ADR-013)
         public readonly List<string> Samples = new List<string>();
 
         public bool IsValid => UnassignedCells == 0 && AdjacencyViolations == 0 && BoundaryViolations == 0;
@@ -52,6 +52,11 @@ namespace WFC.Core
                 {
                     r.BoundaryViolations++;
                     Sample(r, $"cell ({x},{y},{z}) holds {t.Tiles[a].Name}, boundary requires {t.Tiles[forced].Name}");
+                }
+                else if (a < 64 && (p.Constraint(c) & (1UL << a)) == 0)
+                {
+                    r.BoundaryViolations++;
+                    Sample(r, $"cell ({x},{y},{z}) holds {t.Tiles[a].Name}, outside its border constraint");
                 }
 
                 // Each adjacent pair once: check the positive directions only.

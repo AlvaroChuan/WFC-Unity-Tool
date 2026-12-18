@@ -18,6 +18,7 @@ namespace WFC.Solvers.Gpu
 
         /// <summary>False for kernels that keep the queues in groupshared memory (no Stamp/Queue buffers).</summary>
         protected virtual bool UsesDeviceQueues => true;
+        protected override bool SupportsConstraints => true;
 
         private const double TargetDispatchMs = 30;
         private const int StatusYielded = 0, StatusSuccess = 1, StatusContradiction = 2;
@@ -58,14 +59,13 @@ namespace WFC.Solvers.Gpu
                 }
             var cellMasks = new uint[n * 2];
             var cellChosen = new int[n];
-            ulong full = T.InitialDomainMask;
             for (int c = 0; c < n; c++)
             {
                 int f = P.ForcedTile(c);
-                ulong m = f >= 0 ? 1UL << f : full;
+                ulong m = P.InitialMask(c); // forced: its tile; constrained (ADR-013): the narrowed domain
                 cellMasks[c * 2] = (uint)m;
                 cellMasks[c * 2 + 1] = (uint)(m >> 32);
-                cellChosen[c] = f;
+                cellChosen[c] = f >= 0 ? f : P.IsConstrained(c) ? -2 : -1; // -2 seeds propagation
             }
 
             allowed = CreateBuffer(tc * 6, sizeof(uint) * 2);

@@ -25,7 +25,7 @@ uint testSteps;     // Kernel_TestSelect / Kernel_TestBarriers only
 StructuredBuffer<uint2> AllowedTable; // [t * 6 + d] = tiles allowed in direction d of tile t (TileTables.AllowedMask)
 StructuredBuffer<int> TileWeights;
 StructuredBuffer<uint2> InitMasks;    // initial domain per cell (forced cells: a single bit)
-StructuredBuffer<int> InitChosen;     // forced tile per cell, or -1
+StructuredBuffer<int> InitChosen;     // forced tile per cell, -1 free, -2 free with a border constraint (seeds propagation, ADR-013)
 RWStructuredBuffer<uint2> Masks;      // current domain per cell
 RWStructuredBuffer<int> Chosen;       // collapsed tile per cell, or -1
 RWStructuredBuffer<uint> Stamp;       // generation of the last queue the cell was appended to
@@ -209,14 +209,14 @@ void Kernel_Solve(uint tid : SV_GroupIndex)
         for (uint c = tid; c < totalCells; c += THREADS)
         {
             Masks[c] = InitMasks[c];
-            Chosen[c] = InitChosen[c];
+            Chosen[c] = max(InitChosen[c], -1);
             Stamp[c] = 0;
         }
         if (tid == 0) gsGeneration = 0;
         AllMemoryBarrierWithGroupSync();
-        // Initial propagation: every forced cell queues its free neighbours.
+        // Initial propagation: every forced or constrained cell queues its free neighbours.
         for (uint f = tid; f < totalCells; f += THREADS)
-            if (InitChosen[f] >= 0) EnqueueNeighbours(f, 0, 1);
+            if (InitChosen[f] != -1) EnqueueNeighbours(f, 0, 1);
         Propagate(tid);
         if (gsFail != 0) status = 2;
         GroupMemoryBarrierWithGroupSync();

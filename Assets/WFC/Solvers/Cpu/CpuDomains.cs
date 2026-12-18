@@ -59,6 +59,15 @@ namespace WFC.Solvers.Cpu
 
         public void Fix(int c, int tile) { Items[c * tiles] = tile; Len[c] = 1; }
 
+        /// <summary>Domain of cell c = the tiles of mask, ascending (border constraints, ADR-013).</summary>
+        public void SetFromMask(int c, ulong mask)
+        {
+            int o = c * tiles, n = 0;
+            for (int t = 0; t < tiles && t < 64; t++)
+                if ((mask & (1UL << t)) != 0) Items[o + n++] = t;
+            Len[c] = n;
+        }
+
         public void Set(int c, int[] src, int count)
         {
             System.Array.Copy(src, 0, Items, c * tiles, count);

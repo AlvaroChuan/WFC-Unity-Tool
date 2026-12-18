@@ -22,4 +22,5 @@
 
 ## Reference
 - [Wavefront profiling](reference/wavefront-profiling.md) — 2026-12-18 — why one GPU wavefront solve loses to CPU AC3: ~9 cells/level, serial Support loops, O(N²) argmin
+- [Batched chunks findings](reference/batched-chunks.md) — seam failure measurements (checkerboard waves: ~all second-wave chunks unsatisfiable)
 - [Benchmark runbook](reference/benchmark-runbook.md) — configure suites, run in Editor / IL2CPP player, output files, offline aggregation

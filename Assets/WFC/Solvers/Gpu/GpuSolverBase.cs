@@ -30,9 +30,13 @@ namespace WFC.Solvers.Gpu
             Shader = shader;
         }
 
+        /// <summary>True for variants that honour border constraints (design 002, ADR-013).</summary>
+        protected virtual bool SupportsConstraints => false;
+
         public virtual bool CanSolve(WfcProblem problem, out string reason)
         {
             if (Shader == null) { reason = "No compute shader assigned."; return false; }
+            if (!SupportsConstraints && problem.HasConstraints) { reason = "Border constraints are not supported by this variant."; return false; }
             if (!SystemInfo.supportsComputeShaders) { reason = "Compute shaders not supported on this device."; return false; }
             if (problem.HasFloor && problem.HasCeiling && problem.SizeY < 2) { reason = "Floor and ceiling need SizeY >= 2."; return false; }
             reason = null;
@@ -49,6 +53,7 @@ namespace WFC.Solvers.Gpu
                 result.Message = reason;
                 return result;
             }
+            if (problem.HasEmptyInitialDomain) return problem.UnsatisfiableResult();
 
             P = problem;
             T = problem.Tables;

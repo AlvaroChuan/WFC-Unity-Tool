@@ -6,7 +6,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 ## Assets/WFC/Core (asmdef WFC.Core — shared, pure data; design 001)
 - Core/Direction.cs — Direction enum (Up=Z+,Down=Z-,Right=X+,Left=X-,Above=Y+,Below=Y-; values are table indices), Opposite/Offset
 - Core/TileTables.cs — TileVariant; TileTables.Build(tileset, floor, ceiling): rotated variants (legacy order), Allowed/AllowedMask, Weights, ChooseWeighted(domain, uint r) mask/list/flat-array (ADR-006); FromAdjacency(...) synthetic tables for tests
-- Core/WfcProblem.cs — WfcProblem: dims, cell index convention, Neighbour, ForcedTile (floor/ceiling)
+- Core/WfcProblem.cs — WfcProblem: dims, cell index convention, Neighbour, ForcedTile (floor/ceiling), optional border constraint masks (InitialMask, IsConstrained, HasEmptyInitialDomain; ADR-013)
 - Core/SolverContract.cs — IWfcSolver, SolveBudget, SolveStatus, RunStats (timings + counters), WfcResult
 - Core/WfcRandom.cs — shared counter-based RNG (PCG hash): Hash, Key(seed, purpose), Mix(key, x), Range(r, n); mirrored by Solvers/Gpu/Shaders/WfcRandom.hlsl
 - Core/Bits.cs — PopCount / TrailingZeroCount (branch-free, 64-bit)
@@ -20,6 +20,8 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - Solvers/Cpu/CpuSweepSolvers.cs — CPU-List, CPU-Bitmask (one full sweep per collapse, filter the current domain, ADR-008)
 - Solvers/Cpu/CpuAc3Solvers.cs — CPU-List-AC3, CPU-Bitmask-AC3 (queue propagation)
 - Solvers/Cpu/CpuAc4Solvers.cs — CPU-List-AC4, CPU-Bitmask-AC4 (support counts)
+- Solvers/Chunks/ChunkWorld.cs — design 002: ChunkCoord, ChunkWorldSpec (chunk seeds, BuildProblem with border constraints, Assemble for world validation), ChunkScheduler.PickBatch (ADR-013)
+- Solvers/Chunks/ChunkBatch.cs — IChunkBatchSolver (Begin/Poll), BatchStats, SequentialChunkSolver (any IWfcSolver), WorldResult, ChunkWorldGenerator.GenerateGrid
 - Solvers/Gpu/GpuSolverBase.cs — buffer bookkeeping, counted Dispatch/Sync, budget/timing
 - Solvers/Gpu/GpuStructs.cs — blittable structs mirrored in HLSL; GpuBitmaskStructs (tile/cell struct building for bitmask kernels)
 - Solvers/Gpu/GpuPatchSolvers.cs — GPU-Patch-List, GPU-Patch-Bitmask, GPU-Patch-AC3-Bitmask (layered 4x1x4 patches, layer retry)
@@ -53,6 +55,7 @@ The pre-refactor code is git tag `baseline-naive` (9accea6). In-Editor runs go t
 - GpuSolverTests.cs — GPU solvers complete, deterministic, valid on all tilesets; patch layer-range test; WavefrontTests (incl. Shared and MultiDispatch == persistent maps)
 - RandomTests.cs — RNG reference values, uniformity, bit-exact C# == HLSL cross-check (Shaders/RandomCheck.compute)
 - CorrectnessTests.cs — step 5 regression tests on synthetic tables; GpuChoiceTests (Shaders/ChooseCheck.compute == ChooseWeighted)
+- ChunkTests.cs — border constraints per variant, refusals, Unsatisfiable, scheduler waves, chunk seeds, world seams, twin worlds
 - BenchmarkTests.cs — harness end-to-end on a small suite (files, columns, warm-ups, Unsupported, early stop, cancel, checks); registry family grouping
 - Shaders/RandomCheck.compute, Shaders/ChooseCheck.compute — test-only kernels
 

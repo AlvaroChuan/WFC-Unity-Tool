@@ -38,11 +38,19 @@ namespace WFC.Solvers.Cpu
         private Stopwatch clock;
         private const int BudgetCheckInterval = 64;
 
+        /// <summary>True for variants that honour border constraints (design 002, ADR-013).</summary>
+        protected virtual bool SupportsConstraints => false;
+
         public virtual bool CanSolve(WfcProblem problem, out string reason)
         {
             if (problem.HasFloor && problem.HasCeiling && problem.SizeY < 2)
             {
                 reason = "Floor and ceiling need SizeY >= 2.";
+                return false;
+            }
+            if (!SupportsConstraints && problem.HasConstraints)
+            {
+                reason = "Border constraints are not supported by this variant.";
                 return false;
             }
             reason = null;
@@ -59,6 +67,7 @@ namespace WFC.Solvers.Cpu
                 result.Message = reason;
                 return result;
             }
+            if (problem.HasEmptyInitialDomain) return problem.UnsatisfiableResult();
 
             P = problem;
             T = problem.Tables;

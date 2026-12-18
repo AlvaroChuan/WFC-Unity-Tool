@@ -13,6 +13,8 @@ namespace WFC.Core
         /// <summary>Purpose ids keep the streams for different decisions independent.</summary>
         public const uint TieBreak = 1;
         public const uint TileChoice = 2;
+        /// <summary>Chunk seeds of a chunked world (design 002): Mix(Mix(Key(seed, Chunk), cx), cz). Host-side only.</summary>
+        public const uint Chunk = 3;
 
         public static uint Hash(uint v)
         {
